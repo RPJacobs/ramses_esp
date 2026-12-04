@@ -31,9 +31,7 @@ extern void mqtt_update_progress(bool active, int percent);
 struct ota_data {
     BaseType_t coreID;
 
-    char url[176];
     char version[16];
-    char filename[32];
     uint8_t force;
 
     esp_https_ota_handle_t ota_handle;
@@ -43,20 +41,11 @@ static portMUX_TYPE ota_config_lock = portMUX_INITIALIZER_UNLOCKED;
 struct ota_data* ota_ctxt(void)
 {
     static struct ota_data Ctxt = {
-        .url = CONFIG_OTA_URL_SERVER,
         .version = CONFIG_OTA_VERSION,
-        .filename = CONFIG_OTA_FILENAME,
 
         .ota_handle = NULL,
     };
-    static struct ota_data* ctxt = NULL;
-
-    if (!ctxt) {
-        ctxt = &Ctxt;
-        // Runtime initialisation?
-    }
-
-    return ctxt;
+    return &Ctxt;
 }
 
 esp_err_t _http_event_handler(esp_http_client_event_t* evt)
@@ -72,7 +61,7 @@ esp_err_t _http_event_handler(esp_http_client_event_t* evt)
         ESP_LOGD(TAG, "HTTP_EVENT_HEADER_SENT");
         break;
     case HTTP_EVENT_ON_HEADER:
-        ESP_LOGD(TAG, "HTTP_EVENT_ON_HEADER, key=%s, value=%s", evt->header_key, evt->header_value);
+        ESP_LOGD(TAG, "HTTP_EVENT_ON_HEADER");
         break;
     case HTTP_EVENT_ON_DATA:
         ESP_LOGD(TAG, "HTTP_EVENT_ON_DATA, len=%d", evt->data_len);
@@ -105,38 +94,17 @@ static esp_err_t ota_check_file_hdr(struct ota_data* ctxt)
 {
     esp_app_desc_t app_info;
     esp_err_t err = esp_https_ota_get_img_desc(ctxt->ota_handle, &app_info);
-    if (err != ESP_OK) {
-        ESP_LOGE(TAG, "esp_https_ota_read_img_desc failed");
-    } else {
-        if (strcmp(app_info.project_name, "ramses_esp_c6")) return ESP_ERR_INVALID_ARG;
-        if (strcmp(ctxt->version, "latest") && strcmp(ctxt->version, app_info.version))
-            return ESP_ERR_INVALID_VERSION;
-        esp_app_desc_t running_app_info;
-        const esp_partition_t* running = esp_ota_get_running_partition();
-        err = esp_ota_get_partition_description(running, &running_app_info);
-        if (err == ESP_OK) {
-            ESP_LOGI(TAG, "Running firmware version: %s", running_app_info.version);
-            printf("# OTA: Running firmware version: %s\n", running_app_info.version);
-        }
-
-        if (err == ESP_OK) {
-            if (memcmp(app_info.version, running_app_info.version, sizeof(app_info.version)) == 0) {
-                if (ctxt->force) {
-                    ESP_LOGW(TAG, "Current running version is the same as new. Update being forced.");
-                    printf("# OTA: Force update to %s\n", app_info.version);
-                } else {
-                    ESP_LOGW(TAG, "Current running version is the same as new. We will not continue the update.");
-                    printf("# OTA: Target version is same as current version - no update\n");
-                    err = ESP_FAIL;
-                }
-            } else {
-                ESP_LOGI(TAG, "Downloading firmware version %s", app_info.version);
-                printf("# OTA: downloading firmware version %s\n", app_info.version);
-            }
-        }
-    }
-
-    return err;
+    if (err != ESP_OK) return err;
+    if (strncmp(app_info.project_name, "ramses_esp_c6", sizeof(app_info.project_name)))
+        return ESP_ERR_INVALID_ARG;
+    if (!memchr(app_info.version, 0, sizeof(app_info.version))) return ESP_ERR_INVALID_VERSION;
+    if (strcmp(ctxt->version, "latest") && strcmp(ctxt->version, app_info.version))
+        return ESP_ERR_INVALID_VERSION;
+    uint32_t version;
+    if (!ota_parse_version(app_info.version, &version) || version < RAMSES_OTA_FILE_VERSION ||
+        (!ctxt->force && version == RAMSES_OTA_FILE_VERSION)) return ESP_ERR_INVALID_VERSION;
+    ESP_LOGI(TAG, "Downloading firmware %s", app_info.version);
+    return ESP_OK;
 }
 
 static esp_err_t ota_download_file(struct ota_data* ctxt)
@@ -197,14 +165,14 @@ static void Ota(void* param)
     };
 
     ESP_LOGI(TAG, "Task Started");
-    if (!strcmp(ctxt->version, "latest")) {
-        sprintf(url, "%s/%s/download/%s", ctxt->url, ctxt->version, ctxt->filename);
-    } else {
-        sprintf(url, "%s/download/%s/%s", ctxt->url, ctxt->version, ctxt->filename);
-    }
+    int length;
+    if (!strcmp(ctxt->version, "latest"))
+        length = snprintf(url, sizeof(url), "%s/latest/download/%s", CONFIG_OTA_URL_SERVER, CONFIG_OTA_FILENAME);
+    else
+        length = snprintf(url, sizeof(url), "%s/download/%s/%s", CONFIG_OTA_URL_SERVER, ctxt->version, CONFIG_OTA_FILENAME);
     ESP_LOGI(TAG, "URL <%s>", url);
 
-    err = ota_begin(&ota_config, ctxt);
+    err = length > 0 && length < sizeof(url) ? ota_begin(&ota_config, ctxt) : ESP_ERR_INVALID_SIZE;
     if (err == ESP_OK) {
         err = ota_check_file_hdr(ctxt);
         if (err == ESP_OK)
@@ -232,48 +200,63 @@ static void Ota(void* param)
 /********************************************************************
  * External commands
  */
-void ota_set_url(const char* url)
+bool ota_parse_version(const char *text, uint32_t *version)
 {
-    struct ota_data* ctxt = ota_ctxt();
-    portENTER_CRITICAL(&ota_config_lock);
-    strlcpy(ctxt->url, url, sizeof(ctxt->url));
-    portEXIT_CRITICAL(&ota_config_lock);
+    if (!text || *text++ != 'v') return false;
+    uint32_t result = 0;
+    for (int i = 0; i < 3; ++i) {
+        if (*text < '0' || *text > '9') return false;
+        unsigned part = 0;
+        do {
+            part = part * 10 + (*text++ - '0');
+            if (part > 255) return false;
+        } while (*text >= '0' && *text <= '9');
+        result = (result << 8) | part;
+        if (i < 2 && *text++ != '.') return false;
+    }
+    if (*text) return false;
+    *version = result << 8;
+    return true;
 }
 
-void ota_set_version(const char* version)
+static bool valid_target(const char *version)
 {
-    struct ota_data* ctxt = ota_ctxt();
-    portENTER_CRITICAL(&ota_config_lock);
-    strlcpy(ctxt->version, version, sizeof(ctxt->version));
-    portEXIT_CRITICAL(&ota_config_lock);
+    uint32_t numeric;
+    return version && strlen(version) < sizeof(ota_ctxt()->version) &&
+        (!strcmp(version, "latest") || ota_parse_version(version, &numeric));
 }
 
-void ota_set_filename(const char* filename)
+esp_err_t ota_set_version(const char *version)
 {
-    struct ota_data* ctxt = ota_ctxt();
+    if (!valid_target(version)) return ESP_ERR_INVALID_VERSION;
     portENTER_CRITICAL(&ota_config_lock);
-    strlcpy(ctxt->filename, filename, sizeof(ctxt->filename));
+    strlcpy(ota_ctxt()->version, version, sizeof(ota_ctxt()->version));
     portEXIT_CRITICAL(&ota_config_lock);
+    return ESP_OK;
 }
 
-void ota_start(uint8_t force)
+esp_err_t ota_start_version(const char *version, bool force)
 {
-    if (!firmware_update_claim()) return;
+    if (version && !valid_target(version)) return ESP_ERR_INVALID_VERSION;
+    if (!firmware_update_claim()) return ESP_ERR_INVALID_STATE;
     struct ota_data* ctxt = malloc(sizeof(*ctxt));
     if (!ctxt) {
         firmware_update_release();
-        return;
+        return ESP_ERR_NO_MEM;
     }
     portENTER_CRITICAL(&ota_config_lock);
     *ctxt = *ota_ctxt();
     portEXIT_CRITICAL(&ota_config_lock);
+    if (version) strlcpy(ctxt->version, version, sizeof(ctxt->version));
     ctxt->force = force;
     mqtt_update_progress(true, 0);
     if (xTaskCreatePinnedToCore(Ota, "OTA", 8 * 1024, ctxt, 5, NULL, ctxt->coreID) != pdPASS) {
         mqtt_update_progress(false, 0);
         firmware_update_release();
         free(ctxt);
+        return ESP_ERR_NO_MEM;
     }
+    return ESP_OK;
 }
 
 /********************************************************************/

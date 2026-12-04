@@ -12,36 +12,11 @@
 #include "ramses_ota.h"
 
 /*********************************************************
- * ORL command
- */
-static int ota_cmd_url( int argc, char **argv ) {
-
-  if( argc>1 )
-    ota_set_url( argv[1] );
-
-  return 0;
-}
-
-/*********************************************************
  * Version command
  */
 static int ota_cmd_version( int argc, char **argv ) {
 
-  if( argc>1 )
-    ota_set_version( argv[1] );
-
-  return 0;
-}
-
-/*********************************************************
- * filename command
- */
-static int ota_cmd_filename( int argc, char **argv ) {
-
-  if( argc>1 )
-	ota_set_filename( argv[1] );
-
-  return 0;
+  return argc == 2 ? ota_set_version(argv[1]) : ESP_ERR_INVALID_ARG;
 }
 
 /*********************************************************
@@ -49,16 +24,12 @@ static int ota_cmd_filename( int argc, char **argv ) {
  */
 static int ota_cmd_start( int argc, char **argv ) {
 
-  ota_start(0);
-
-  return 0;
+  return ota_start_version(NULL, 0);
 }
 
 static int ota_cmd_force( int argc, char **argv ) {
 
-  ota_start(1);
-
-  return 0;
+  return ota_start_version(NULL, 1);
 }
 
 /*********************************************************
@@ -66,22 +37,10 @@ static int ota_cmd_force( int argc, char **argv ) {
  */
 static esp_console_cmd_t const ota_cmds[] = {
   {
-    .command = "url",
-    .help = "Set OTA <url>",
-    .hint = NULL,
-    .func = ota_cmd_url,
-  },
-  {
     .command = "version",
     .help = "Set OTA <version>",
     .hint = NULL,
     .func = ota_cmd_version,
-  },
-  {
-    .command = "filename",
-    .help = "Set OTA <filename>",
-    .hint = NULL,
-    .func = ota_cmd_filename,
   },
   {
     .command = "start",

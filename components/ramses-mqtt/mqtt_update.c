@@ -90,10 +90,9 @@ static void check_updates(void *unused)
                     if (cJSON_IsString(version) && strlen(version->valuestring) < sizeof(latest) &&
                         cJSON_IsString(project) && !strcmp(project->valuestring, "ramses_esp_c6") &&
                         cJSON_IsString(target) && !strcmp(target->valuestring, "esp32c6")) {
-                        bool safe = version->valuestring[0] == 'v';
-                        for (const char *p = version->valuestring + 1; *p; ++p)
-                            safe = safe && ((*p >= '0' && *p <= '9') || *p == '.');
-                        if (safe && cJSON_IsNumber(numeric)) {
+                        uint32_t parsed;
+                        if (ota_parse_version(version->valuestring, &parsed) &&
+                            cJSON_IsNumber(numeric) && numeric->valuedouble == parsed) {
                             portENTER_CRITICAL(&lock);
                             strlcpy(latest, numeric->valuedouble <= RAMSES_OTA_FILE_VERSION ?
                                     esp_app_get_description()->version : version->valuestring, sizeof(latest));
@@ -159,17 +158,14 @@ bool mqtt_update_command(esp_mqtt_event_handle_t event)
     snprintf(command, sizeof(command), "%s/update/install", base);
     if (!event->topic || event->topic_len != strlen(command) ||
         memcmp(event->topic, command, event->topic_len)) return false;
-    if (!event->retain && event->current_data_offset == 0 && event->total_data_len == 7 &&
+    if (event->data && !event->retain && event->current_data_offset == 0 && event->total_data_len == 7 &&
         event->data_len == 7 && !memcmp(event->data, "INSTALL", 7)) {
         char version[32];
         portENTER_CRITICAL(&lock);
         memcpy(version, latest, sizeof(version));
         portEXIT_CRITICAL(&lock);
         if (version[0] && strcmp(version, esp_app_get_description()->version)) {
-            ota_set_url(CONFIG_OTA_URL_SERVER);
-            ota_set_filename("ramses_esp_c6.bin");
-            ota_set_version(version);
-            ota_start(0);
+            ota_start_version(version, false);
         }
     }
     return true;

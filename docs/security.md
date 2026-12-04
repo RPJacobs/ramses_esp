@@ -23,3 +23,7 @@ Network initialisation starts the MQTT state machine once in Wi-Fi mode. The USB
 ## Persistent network settings
 
 Network setters commit NVS before reporting success. A failed write preserves the active configuration. Timezone changes apply immediately. A restart picks up the saved time server, broker credentials and network mode. USB and MQTT serialize changes, including while a new MQTT client copies its credentials.
+
+## OTA source and version
+
+The release repository and application filename are fixed at build time. Versions use three numeric components (0–255). Wi-Fi checks the embedded project and firmware version, and Zigbee additionally matches its container version. Both transports reject downgrades. USB recovery can reinstall earlier releases. The USB console permits repeating the current signed version with `ota force`.

@@ -1,4 +1,5 @@
 #include "firmware_update.h"
+#include "ramses_ota.h"
 #include <string.h>
 #include <stdatomic.h>
 #include "esp_ota_ops.h"
@@ -107,8 +108,12 @@ esp_err_t firmware_zigbee_ota(const esp_zb_zcl_ota_upgrade_value_message_t *m)
         if (err != ESP_OK) return fail(err);
         esp_app_desc_t app;
         err = esp_ota_get_partition_description(partition, &app);
-        if (err != ESP_OK || strcmp(app.project_name, "ramses_esp_c6"))
+        if (err != ESP_OK || strncmp(app.project_name, "ramses_esp_c6", sizeof(app.project_name)))
             return fail(ESP_ERR_INVALID_ARG);
+        uint32_t version;
+        if (!memchr(app.version, 0, sizeof(app.version)) || !ota_parse_version(app.version, &version) ||
+            version <= RAMSES_OTA_FILE_VERSION || version != m->ota_header.file_version)
+            return fail(ESP_ERR_INVALID_VERSION);
         validated = true;
         return ESP_OK;
     }

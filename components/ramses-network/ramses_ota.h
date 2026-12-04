@@ -12,10 +12,12 @@
 
 #include "freertos/FreeRTOS.h"
 
-extern void ota_set_url( const char * url );
-extern void ota_set_version( const char * version );
-extern void ota_set_filename( const char * filename );
-extern void ota_start( uint8_t force);
+#include <stdbool.h>
+#include "esp_err.h"
+
+bool ota_parse_version(const char *text, uint32_t *numeric);
+esp_err_t ota_set_version(const char *version);
+esp_err_t ota_start_version(const char *version, bool force);
 
 extern void ramses_ota_init( BaseType_t coreID );
 
