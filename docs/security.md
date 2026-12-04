@@ -66,3 +66,7 @@ The default `monitor lan` accepts RFC 1918 IPv4 and link-local clients, plus uni
 ## Radio message pool
 
 The free-message pool and transmit queue protect both insertion and removal with the same short critical section. Interrupt and task scheduling cannot split a queue pointer update. Clearing a returned message happens while its previous owner still has exclusive access.
+
+## Home Assistant discovery under memory pressure
+
+The gateway queues firmware discovery and update state only after all required JSON fields have been allocated. Home Assistant retains its last complete discovery record if the gateway temporarily runs short of memory.

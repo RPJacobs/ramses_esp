@@ -28,14 +28,15 @@ static void publish_state(void)
     percent = progress;
     portEXIT_CRITICAL(&lock);
     cJSON *state = cJSON_CreateObject();
-    cJSON_AddStringToObject(state, "installed_version", esp_app_get_description()->version);
-    if (version[0]) cJSON_AddStringToObject(state, "latest_version", version);
-    cJSON_AddBoolToObject(state, "in_progress", active);
-    if (active) cJSON_AddNumberToObject(state, "update_percentage", percent);
+    if (!state) return;
     char release[160];
     snprintf(release, sizeof(release), "%s/tag/%s", CONFIG_OTA_URL_SERVER, version);
-    cJSON_AddStringToObject(state, "release_url", release);
-    char *payload = cJSON_PrintUnformatted(state);
+    bool complete = cJSON_AddStringToObject(state, "installed_version", esp_app_get_description()->version) &&
+        (!version[0] || cJSON_AddStringToObject(state, "latest_version", version)) &&
+        cJSON_AddBoolToObject(state, "in_progress", active) &&
+        (!active || cJSON_AddNumberToObject(state, "update_percentage", percent)) &&
+        (!version[0] || cJSON_AddStringToObject(state, "release_url", release));
+    char *payload = complete ? cJSON_PrintUnformatted(state) : NULL;
     char topic[96];
     snprintf(topic, sizeof(topic), "%s/update/state", base);
     if (payload) esp_mqtt_client_enqueue(mqtt, topic, payload, 0, 1, 1, true);
@@ -118,21 +119,24 @@ void mqtt_update_connected(esp_mqtt_client_handle_t client, const char *topic)
     snprintf(unique, sizeof(unique), "ramses_esp_%s_firmware", device());
     snprintf(state, sizeof(state), "%s/update/state", base);
     snprintf(command, sizeof(command), "%s/update/install", base);
-    cJSON_AddStringToObject(config, "unique_id", unique);
-    cJSON_AddStringToObject(config, "name", "Firmware");
-    cJSON_AddStringToObject(config, "device_class", "firmware");
-    cJSON_AddStringToObject(config, "entity_category", "config");
-    cJSON_AddStringToObject(config, "state_topic", state);
-    cJSON_AddStringToObject(config, "command_topic", command);
-    cJSON_AddStringToObject(config, "payload_install", "INSTALL");
-    cJSON_AddStringToObject(config, "availability_topic", base);
-    cJSON *dev = cJSON_AddObjectToObject(config, "device");
-    cJSON *ids = cJSON_AddArrayToObject(dev, "identifiers");
-    cJSON_AddItemToArray(ids, cJSON_CreateString(unique));
-    cJSON_AddStringToObject(dev, "name", "RAMSES ESP");
-    cJSON_AddStringToObject(dev, "manufacturer", "ELECRAM");
-    cJSON_AddStringToObject(dev, "model", "Ramses_esp32c6");
-    cJSON_AddStringToObject(dev, "sw_version", esp_app_get_description()->version);
+    cJSON *dev = config ? cJSON_AddObjectToObject(config, "device") : NULL;
+    const char *identifiers[] = {unique};
+    cJSON *ids = cJSON_CreateStringArray(identifiers, 1);
+    bool complete = dev && ids && cJSON_AddItemToObject(dev, "identifiers", ids);
+    if (!complete) cJSON_Delete(ids);
+    complete = complete &&
+        cJSON_AddStringToObject(dev, "name", "RAMSES ESP") &&
+        cJSON_AddStringToObject(dev, "manufacturer", "ELECRAM") &&
+        cJSON_AddStringToObject(dev, "model", "Ramses_esp32c6") &&
+        cJSON_AddStringToObject(dev, "sw_version", esp_app_get_description()->version) &&
+        cJSON_AddStringToObject(config, "unique_id", unique) &&
+        cJSON_AddStringToObject(config, "name", "Firmware") &&
+        cJSON_AddStringToObject(config, "device_class", "firmware") &&
+        cJSON_AddStringToObject(config, "entity_category", "config") &&
+        cJSON_AddStringToObject(config, "state_topic", state) &&
+        cJSON_AddStringToObject(config, "command_topic", command) &&
+        cJSON_AddStringToObject(config, "payload_install", "INSTALL") &&
+        cJSON_AddStringToObject(config, "availability_topic", base);
     char discovery[128];
     /* Discovery topic object IDs allow only letters, digits, '_' and '-'.
      * Keep the stable unique_id while sanitizing the RF device ID's colon. */
@@ -142,7 +146,7 @@ void mqtt_update_connected(esp_mqtt_client_handle_t client, const char *topic)
         if (*p == ':') *p = '_';
     }
     snprintf(discovery, sizeof(discovery), "homeassistant/update/%s/config", object_id);
-    char *payload = cJSON_PrintUnformatted(config);
+    char *payload = complete ? cJSON_PrintUnformatted(config) : NULL;
     if (payload) esp_mqtt_client_enqueue(mqtt, discovery, payload, 0, 1, 1, true);
     cJSON_free(payload);
     cJSON_Delete(config);
