@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="nl"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RAMSES · Wifi instellen</title>
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;background:#10191e;color:#eef4f3;font:1rem/1.5 system-ui,sans-serif}
+main{max-width:29rem;margin:10vh auto;padding:1.5rem}h1{font-size:2rem;letter-spacing:-.04em;margin:0}p{color:#bdcdcf}
+label{display:block;margin:1rem 0 .25rem}input,button{width:100%;font:inherit;padding:.7rem;border-radius:.4rem}
+input{color:inherit;background:#17242b;border:1px solid #53656c}button{margin-top:1.4rem;background:#81e7c7;color:#10271f;border:0;font-weight:650}button:disabled{opacity:.55}
+#status{min-height:3rem;color:#c3e8dd}
+</style>
+<main><h1>Wifi instellen</h1><p>Verbind de RAMSES-gateway met je 2,4 GHz-netwerk. Na een geslaagde test start de gateway opnieuw.</p>
+<form id="setup"><label for="ssid">Netwerknaam (SSID)</label><input id="ssid" required maxlength="32" autocomplete="off" autocapitalize="none" spellcheck="false">
+<label for="password">Wifiwachtwoord</label><input id="password" type="password" required minlength="8" maxlength="63" autocomplete="off">
+<button id="save">Verbinding testen</button></form><p id="status" role="status" aria-live="polite"></p></main>
+<script>
+"use strict";
+const el = id => document.getElementById(id);
+let done = false;
+async function status() {
+  try {
+    const r = await fetch("/setup/status",{cache:"no-store"});
+    if (!r.ok) throw Error();
+    const [state,ip] = (await r.text()).trim().split(" ");
+    el("save").disabled = state === "testing" || state === "saved";
+    if (state === "testing") el("status").textContent = "De gateway probeert verbinding te maken…";
+    if (state === "failed") el("status").textContent = "Verbinden is mislukt. Controleer de netwerknaam en het wachtwoord en probeer opnieuw.";
+    if (state === "saved") {
+      done = true;
+      el("password").value = "";
+      el("status").textContent = "Verbonden. Schakel terug naar je eigen wifi en open "+(ip ? "http://"+ip+"/" : "het IP-adres van de gateway")+".";
+    }
+  } catch { if (!done) el("status").textContent = "Het instelnetwerk is even buiten bereik. De pagina probeert het opnieuw."; }
+  if (!done) setTimeout(status,1500);
+}
+el("setup").addEventListener("submit",async event => {
+  event.preventDefault();
+  const encode = new TextEncoder();
+  const ssid = encode.encode(el("ssid").value), password = encode.encode(el("password").value);
+  if (ssid.length < 1 || ssid.length > 32 || password.length < 8 || password.length > 63) {
+    el("status").textContent = "Gebruik een netwerknaam van 1–32 bytes en een wachtwoord van 8–63 bytes."; return;
+  }
+  const body = new Uint8Array(1+ssid.length+password.length);
+  body[0] = ssid.length; body.set(ssid,1); body.set(password,1+ssid.length);
+  el("save").disabled = true;
+  try {
+    const r = await fetch("/setup",{method:"POST",headers:{"X-Ramses-Setup":"1","Content-Type":"application/octet-stream"},body});
+    if (!r.ok) throw Error();
+    el("status").textContent = "Verbindingsgegevens ontvangen. Bezig met testen…";
+  } catch { el("status").textContent = "Verzenden is mislukt. Controleer je verbinding met de gateway."; el("save").disabled = false; }
+  finally { body.fill(0); password.fill(0); }
+});
+status();
+</script></html>
