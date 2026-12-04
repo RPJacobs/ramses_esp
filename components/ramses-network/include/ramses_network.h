@@ -11,22 +11,26 @@
 #define _RAMSES_NETWORK_H_
 
 #include "freertos/FreeRTOS.h"
+#include "esp_err.h"
 
-extern void NET_set_mqtt_broker( char *new_server );
-extern void NET_set_mqtt_user( char *new_user );
-extern void NET_set_mqtt_password( char *new_password );
+void NET_lock_settings(void);
+void NET_unlock_settings(void);
+
+extern esp_err_t NET_set_mqtt_broker( const char *new_server );
+extern esp_err_t NET_set_mqtt_user( const char *new_user );
+extern esp_err_t NET_set_mqtt_password( const char *new_password );
 
 extern char const *NET_get_mqtt_broker(void);
 extern char const *NET_get_mqtt_user(void);
 extern char const *NET_get_mqtt_password(void);
 
-extern void NET_set_sntp_server( char *new_server );
-extern void NET_set_timezone( char *new_timezone );
+extern esp_err_t NET_set_sntp_server( const char *new_server );
+extern esp_err_t NET_set_timezone( const char *new_timezone );
 extern void NET_show_timezones( void);
 
 /* Network transport mode: "zigbee" (default) or "wifi".
  * Changes are persisted to NVS and take effect after esp_restart(). */
-extern void        NET_set_mode( const char *mode );
+extern esp_err_t NET_set_mode( const char *mode );
 extern const char *NET_get_mode( void );
 
 extern void ramses_network_init( BaseType_t coreID );

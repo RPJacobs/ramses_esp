@@ -22,26 +22,17 @@ static const char* TAG = "NETWORK_CMD";
 
 static int mqtt_cmd_broker( int argc, char **argv ) {
 
-  if( argc>1 )
-	  NET_set_mqtt_broker( argv[1] );
-
-  return 0;
+  return argc == 2 ? NET_set_mqtt_broker(argv[1]) : ESP_ERR_INVALID_ARG;
 }
 
 static int mqtt_cmd_user( int argc, char **argv ) {
 
-  if( argc>1 )
-	  NET_set_mqtt_user( argv[1] );
-
-  return 0;
+  return argc == 2 ? NET_set_mqtt_user(argv[1]) : ESP_ERR_INVALID_ARG;
 }
 
 static int mqtt_cmd_password( int argc, char **argv ) {
 
-  if( argc>1 )
-	  NET_set_mqtt_password( argv[1] );
-
-  return 0;
+  return argc == 2 ? NET_set_mqtt_password(argv[1]) : ESP_ERR_INVALID_ARG;
 }
 
 static esp_console_cmd_t const mqtt_cmds[] = {
@@ -77,10 +68,7 @@ static int mqtt_cmd( int argc, char **argv ) {
 
 static int sntp_cmd_server( int argc, char **argv ) {
 
-  if( argc>1 )
-	  NET_set_sntp_server( argv[1] );
-
-  return 0;
+  return argc == 2 ? NET_set_sntp_server(argv[1]) : ESP_ERR_INVALID_ARG;
 }
 
 static esp_console_cmd_t const sntp_cmds[] = {
@@ -105,7 +93,7 @@ static int sntp_cmd( int argc, char **argv ) {
 static int timezone_cmd( int argc, char **argv ) {
 
   if( argc>1 )
-    NET_set_timezone( argv[1] );
+    return argc == 2 ? NET_set_timezone(argv[1]) : ESP_ERR_INVALID_ARG;
   else
 	NET_show_timezones();
 
@@ -125,7 +113,8 @@ static int net_cmd_mode_show(int argc, char** argv)
 static int net_cmd_mode_zigbee(int argc, char** argv)
 {
     ESP_LOGI(TAG, "Setting network mode to zigbee, restarting...");
-    NET_set_mode("zigbee");
+    esp_err_t err = NET_set_mode("zigbee");
+    if (err != ESP_OK) return err;
     esp_restart();
     return 0;  /* unreachable */
 }
@@ -133,7 +122,8 @@ static int net_cmd_mode_zigbee(int argc, char** argv)
 static int net_cmd_mode_wifi(int argc, char** argv)
 {
     ESP_LOGI(TAG, "Setting network mode to wifi, restarting...");
-    NET_set_mode("wifi");
+    esp_err_t err = NET_set_mode("wifi");
+    if (err != ESP_OK) return err;
     esp_restart();
     return 0;  /* unreachable */
 }

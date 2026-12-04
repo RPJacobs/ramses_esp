@@ -17,6 +17,7 @@
 #include "esp_log.h"
 #include "esp_netif.h"
 #include "nvs.h"
+#include "freertos/semphr.h"
 
 #include "ramses-mqtt.h"
 #include "ramses_ota.h"
@@ -49,19 +50,15 @@ static const char* TAG = "NETWORK";
 
 struct network_data {
     nvs_handle_t nvs;
+    SemaphoreHandle_t lock;
 
     char net_mode[8];  /* "zigbee" or "wifi" — read from NVS at boot */
 
-    size_t mqtt_broker_len;
     char* mqtt_broker;
-    size_t mqtt_user_len;
     char* mqtt_user;
-    size_t mqtt_password_len;
     char* mqtt_password;
 
-    size_t sntp_server_len;
     char* sntp_server;
-    size_t timezone_len;
     char* timezone;
 };
 
@@ -81,203 +78,78 @@ static struct network_data* network_ctxt(void)
  * MQTT broker uri
  */
 
-static void net_get_mqtt_broker(struct network_data* ctxt)
+static char *read_setting(nvs_handle_t nvs, const char *key)
 {
-    esp_err_t err = nvs_get_str(ctxt->nvs, MQTT_BROKER, NULL, &ctxt->mqtt_broker_len);
+    size_t size = 0;
+    if (nvs_get_str(nvs, key, NULL, &size) != ESP_OK || !size) return NULL;
+    char *value = malloc(size);
+    if (value && nvs_get_str(nvs, key, value, &size) != ESP_OK) {
+        free(value);
+        return NULL;
+    }
+    return value;
+}
+
+void NET_lock_settings(void) { xSemaphoreTake(network_ctxt()->lock, portMAX_DELAY); }
+void NET_unlock_settings(void) { xSemaphoreGive(network_ctxt()->lock); }
+
+/* Caller holds the settings mutex. Readers see only committed values. */
+static esp_err_t save_setting(const char *key, char **current, const char *value)
+{
+    struct network_data *ctxt = network_ctxt();
+    if (!value || !*value) return ESP_ERR_INVALID_ARG;
+    if (*current && strcmp(*current, value) == 0) return ESP_OK;
+    char *next = strdup(value);
+    if (!next) return ESP_ERR_NO_MEM;
+    esp_err_t err = nvs_set_str(ctxt->nvs, key, next);
+    if (err == ESP_OK) err = nvs_commit(ctxt->nvs);
     if (err == ESP_OK) {
-        if (ctxt->mqtt_broker_len != 0) {
-            ctxt->mqtt_broker = malloc(ctxt->mqtt_broker_len); // length includes '\0' terminator
-            if (ctxt->mqtt_broker) {
-                nvs_get_str(ctxt->nvs, MQTT_BROKER, ctxt->mqtt_broker, &ctxt->mqtt_broker_len);
-            }
-        }
+        free(*current);
+        *current = next;
+    } else {
+        free(next);
     }
+    return err;
 }
 
-static void net_set_mqtt_broker(struct network_data* ctxt, char* new_broker)
+esp_err_t NET_set_mqtt_broker(const char *value)
 {
-    if (!ctxt->mqtt_broker || strcmp(ctxt->mqtt_broker, new_broker)) {
-        size_t len = strlen(new_broker);
-        if (len >= ctxt->mqtt_broker_len) {
-            if (ctxt->mqtt_broker)
-                free(ctxt->mqtt_broker);
-            ctxt->mqtt_broker_len = len + 1; // Need space for '\0' terminator
-            ctxt->mqtt_broker = malloc(ctxt->mqtt_broker_len);
-        }
-
-        if (len > 0 && ctxt->mqtt_broker) {
-            strcpy(ctxt->mqtt_broker, new_broker);
-            nvs_set_str(ctxt->nvs, MQTT_BROKER, ctxt->mqtt_broker);
-        }
-    }
+    NET_lock_settings();
+    esp_err_t err = save_setting(MQTT_BROKER, &network_ctxt()->mqtt_broker, value);
+    NET_unlock_settings();
+    return err;
 }
 
-void NET_set_mqtt_broker(char* new_broker)
+const char *NET_get_mqtt_broker(void) { return network_ctxt()->mqtt_broker; }
+
+esp_err_t NET_set_mqtt_user(const char *value)
 {
-    struct network_data* ctxt = network_ctxt();
-    if (ctxt && new_broker)
-        net_set_mqtt_broker(ctxt, new_broker);
+    NET_lock_settings();
+    esp_err_t err = save_setting(MQTT_USER, &network_ctxt()->mqtt_user, value);
+    NET_unlock_settings();
+    return err;
 }
 
-char const* NET_get_mqtt_broker(void)
+const char *NET_get_mqtt_user(void) { return network_ctxt()->mqtt_user; }
+
+esp_err_t NET_set_mqtt_password(const char *value)
 {
-    struct network_data* ctxt = network_ctxt();
-    return ctxt->mqtt_broker;
+    NET_lock_settings();
+    esp_err_t err = save_setting(MQTT_PASSWORD, &network_ctxt()->mqtt_password, value);
+    NET_unlock_settings();
+    return err;
 }
 
-/********************************************************************************
- * MQTT user
- */
+const char *NET_get_mqtt_password(void) { return network_ctxt()->mqtt_password; }
 
-static void net_get_mqtt_user(struct network_data* ctxt)
+esp_err_t NET_set_sntp_server(const char *value)
 {
-    esp_err_t err = nvs_get_str(ctxt->nvs, MQTT_USER, NULL, &ctxt->mqtt_user_len);
-    if (err == ESP_OK) {
-        if (ctxt->mqtt_user_len != 0) {
-            ctxt->mqtt_user = malloc(ctxt->mqtt_user_len); // length includes '\0' terminator
-            if (ctxt->mqtt_user) {
-                nvs_get_str(ctxt->nvs, MQTT_USER, ctxt->mqtt_user, &ctxt->mqtt_user_len);
-            }
-        }
-    }
+    if (!value || strlen(value) >= 32) return ESP_ERR_INVALID_ARG;
+    NET_lock_settings();
+    esp_err_t err = save_setting(SNTP_SERVER, &network_ctxt()->sntp_server, value);
+    NET_unlock_settings();
+    return err;
 }
-
-static void net_set_mqtt_user(struct network_data* ctxt, char* new_user)
-{
-    if (!ctxt->mqtt_user || strcmp(ctxt->mqtt_user, new_user)) {
-        size_t len = strlen(new_user);
-        if (len >= ctxt->mqtt_user_len) {
-            if (ctxt->mqtt_user)
-                free(ctxt->mqtt_user);
-            ctxt->mqtt_user_len = len + 1; // Need space for '\0' terminator
-            ctxt->mqtt_user = malloc(ctxt->mqtt_user_len);
-        }
-
-        if (len > 0 && ctxt->mqtt_user) {
-            strcpy(ctxt->mqtt_user, new_user);
-            nvs_set_str(ctxt->nvs, MQTT_USER, ctxt->mqtt_user);
-        }
-    }
-}
-
-void NET_set_mqtt_user(char* new_user)
-{
-    struct network_data* ctxt = network_ctxt();
-    if (ctxt && new_user)
-        net_set_mqtt_user(ctxt, new_user);
-}
-
-char const* NET_get_mqtt_user(void)
-{
-    struct network_data* ctxt = network_ctxt();
-    return ctxt->mqtt_user;
-}
-
-/********************************************************************************
- * MQTT password
- */
-
-static void net_get_mqtt_password(struct network_data* ctxt)
-{
-    esp_err_t err = nvs_get_str(ctxt->nvs, MQTT_PASSWORD, NULL, &ctxt->mqtt_password_len);
-    if (err == ESP_OK) {
-        if (ctxt->mqtt_password_len != 0) {
-            ctxt->mqtt_password = malloc(ctxt->mqtt_password_len); // length includes '\0' terminator
-            if (ctxt->mqtt_password) {
-                nvs_get_str(ctxt->nvs, MQTT_PASSWORD, ctxt->mqtt_password, &ctxt->mqtt_password_len);
-            }
-        }
-    }
-}
-
-static void net_set_mqtt_password(struct network_data* ctxt, char* new_password)
-{
-    if (!ctxt->mqtt_password || strcmp(ctxt->mqtt_password, new_password)) {
-        size_t len = strlen(new_password);
-        if (len >= ctxt->mqtt_password_len) {
-            if (ctxt->mqtt_password)
-                free(ctxt->mqtt_password);
-            ctxt->mqtt_password_len = len + 1; // Need space for '\0' terminator
-            ctxt->mqtt_password = malloc(ctxt->mqtt_password_len);
-        }
-
-        if (len > 0 && ctxt->mqtt_password) {
-            strcpy(ctxt->mqtt_password, new_password);
-            nvs_set_str(ctxt->nvs, MQTT_PASSWORD, ctxt->mqtt_password);
-        }
-    }
-}
-
-void NET_set_mqtt_password(char* new_password)
-{
-    struct network_data* ctxt = network_ctxt();
-    if (ctxt && new_password)
-        net_set_mqtt_password(ctxt, new_password);
-}
-
-char const* NET_get_mqtt_password(void)
-{
-    struct network_data* ctxt = network_ctxt();
-    return ctxt->mqtt_password;
-}
-
-/********************************************************************************
- * MQTT broker params
- */
-static void net_get_mqtt_params(struct network_data* ctxt)
-{
-    net_get_mqtt_broker(ctxt);
-    net_get_mqtt_user(ctxt);
-    net_get_mqtt_password(ctxt);
-}
-
-/********************************************************************************
- * SNTP server uri
- */
-
-static void net_get_sntp_server(struct network_data* ctxt)
-{
-    esp_err_t err = nvs_get_str(ctxt->nvs, SNTP_SERVER, NULL, &ctxt->sntp_server_len);
-    if (err == ESP_OK) {
-        if (ctxt->sntp_server_len != 0) {
-            ctxt->sntp_server = malloc(ctxt->sntp_server_len); // length includes '\0' terminator
-            if (ctxt->sntp_server) {
-                nvs_get_str(ctxt->nvs, SNTP_SERVER, ctxt->sntp_server, &ctxt->sntp_server_len);
-            }
-        }
-    }
-}
-
-static void net_set_sntp_server(struct network_data* ctxt, char* new_server)
-{
-    if (!ctxt->sntp_server || strcmp(ctxt->sntp_server, new_server)) {
-        size_t len = strlen(new_server);
-        if (len >= ctxt->sntp_server_len) {
-            if (ctxt->sntp_server)
-                free(ctxt->sntp_server);
-            ctxt->sntp_server_len = len + 1; // Need space for '\0' terminator
-            ctxt->sntp_server = malloc(ctxt->sntp_server_len);
-        }
-
-        if (len > 0) {
-            if (ctxt->sntp_server) {
-                strcpy(ctxt->sntp_server, new_server);
-                nvs_set_str(ctxt->nvs, SNTP_SERVER, ctxt->sntp_server);
-            }
-        }
-    }
-}
-
-void NET_set_sntp_server(char* new_server)
-{
-    struct network_data* ctxt = network_ctxt();
-    if (ctxt && new_server)
-        net_set_sntp_server(ctxt, new_server);
-}
-
-/********************************************************************************
- * Timezones
- */
 
 static struct tz {
     char const* abbrev;
@@ -313,52 +185,16 @@ static char const* find_timezone(char const* zone)
     return zone;
 }
 
-static void net_set_timezone(struct network_data* ctxt, char* new_timezone)
+esp_err_t NET_set_timezone(const char *value)
 {
-    char const* new_tz = find_timezone(new_timezone);
-    if (!ctxt->timezone || strcmp(ctxt->timezone, new_tz)) {
-        size_t len = strlen(new_tz);
-        if (len >= ctxt->timezone_len) {
-            if (ctxt->timezone)
-                free(ctxt->timezone);
-            ctxt->timezone_len = len + 1; // Need space for '\0' terminator
-            ctxt->timezone = malloc(ctxt->timezone_len);
-        }
-
-        if (len > 0) {
-            if (ctxt->timezone) {
-                strcpy(ctxt->timezone, new_tz);
-                nvs_set_str(ctxt->nvs, TIMEZONE, ctxt->timezone);
-                net_timezone(ctxt->timezone);
-            }
-        }
-    }
+    if (!value || !*value) return ESP_ERR_INVALID_ARG;
+    struct network_data *ctxt = network_ctxt();
+    NET_lock_settings();
+    esp_err_t err = save_setting(TIMEZONE, &ctxt->timezone, find_timezone(value));
+    if (err == ESP_OK) net_timezone(ctxt->timezone);
+    NET_unlock_settings();
+    return err;
 }
-
-static void net_get_timezone(struct network_data* ctxt)
-{
-    esp_err_t err = nvs_get_str(ctxt->nvs, TIMEZONE, NULL, &ctxt->timezone_len);
-    if (err == ESP_OK) {
-        if (ctxt->timezone_len != 0) {
-            ctxt->timezone = malloc(ctxt->timezone_len); // length includes '\0' terminator
-            if (ctxt->timezone) {
-                nvs_get_str(ctxt->nvs, TIMEZONE, ctxt->timezone, &ctxt->timezone_len);
-                net_timezone(ctxt->timezone);
-            }
-        }
-    }
-}
-
-void NET_set_timezone(char* new_timezone)
-{
-    struct network_data* ctxt = network_ctxt();
-    if (ctxt && new_timezone)
-        net_set_timezone(ctxt, new_timezone);
-}
-
-/********************************************************************************
- * Network mode (zigbee / wifi)
- */
 
 static void net_get_mode(struct network_data* ctxt)
 {
@@ -368,15 +204,16 @@ static void net_get_mode(struct network_data* ctxt)
         strncpy(ctxt->net_mode, NET_MODE_WIFI, sizeof(ctxt->net_mode));
 }
 
-void NET_set_mode(const char* mode)
+esp_err_t NET_set_mode(const char *mode)
 {
-    struct network_data* ctxt = network_ctxt();
-    if (!ctxt || !mode)
-        return;
-    strncpy(ctxt->net_mode, mode, sizeof(ctxt->net_mode) - 1);
-    ctxt->net_mode[sizeof(ctxt->net_mode) - 1] = '\0';
-    if (ctxt->nvs)
-        nvs_set_str(ctxt->nvs, NETWORK_MODE, ctxt->net_mode);
+    if (!mode || (strcmp(mode, NET_MODE_WIFI) && strcmp(mode, NET_MODE_ZIGBEE)))
+        return ESP_ERR_INVALID_ARG;
+    NET_lock_settings();
+    nvs_handle_t nvs = network_ctxt()->nvs;
+    esp_err_t err = nvs_set_str(nvs, NETWORK_MODE, mode);
+    if (err == ESP_OK) err = nvs_commit(nvs);
+    NET_unlock_settings();
+    return err;
 }
 
 const char* NET_get_mode(void)
@@ -403,20 +240,25 @@ void ramses_network_init(BaseType_t coreID)
 {
     struct network_data* ctxt = network_ctxt();
 
-    network_register();
+    ctxt->lock = xSemaphoreCreateMutex();
+    ESP_ERROR_CHECK(ctxt->lock ? ESP_OK : ESP_ERR_NO_MEM);
 
     ESP_ERROR_CHECK(esp_netif_init());
 
     esp_err_t err = nvs_open(NETWORK_NAMESPACE, NVS_READWRITE, &ctxt->nvs);
     if (err == ESP_OK) {
-        net_get_mqtt_params(ctxt);
-        net_get_sntp_server(ctxt);
-        net_get_timezone(ctxt);
+        ctxt->mqtt_broker = read_setting(ctxt->nvs, MQTT_BROKER);
+        ctxt->mqtt_user = read_setting(ctxt->nvs, MQTT_USER);
+        ctxt->mqtt_password = read_setting(ctxt->nvs, MQTT_PASSWORD);
+        ctxt->sntp_server = read_setting(ctxt->nvs, SNTP_SERVER);
+        ctxt->timezone = read_setting(ctxt->nvs, TIMEZONE);
+        if (ctxt->timezone) net_timezone(ctxt->timezone);
         net_get_mode(ctxt);
     } else {
         strncpy(ctxt->net_mode, NET_MODE_WIFI, sizeof(ctxt->net_mode));
     }
 
+    network_register();
     ESP_LOGI(TAG, "Network mode: %s", ctxt->net_mode);
 
     if (strcmp(ctxt->net_mode, NET_MODE_WIFI) == 0) {

@@ -19,3 +19,7 @@ USB input is never echoed. MQTT connection diagnostics omit the URI and credenti
 ## MQTT task ownership
 
 Network initialisation starts the MQTT state machine once in Wi-Fi mode. The USB host task starts independently. This removes one 4 KiB task stack and duplicate reconnect attempts.
+
+## Persistent network settings
+
+Network setters commit NVS before reporting success. A failed write preserves the active configuration. Timezone changes apply immediately. A restart picks up the saved time server, broker credentials and network mode. USB and MQTT serialize changes, including while a new MQTT client copies its credentials.

@@ -25,6 +25,7 @@ static const char* TAG = "MQTT";
 #include "gateway.h"
 #include "ramses-mqtt.h"
 #include "ramses_wifi.h"
+#include "ramses_network.h"
 #include "mqtt_update.h"
 
 /****************************************************
@@ -411,12 +412,6 @@ static void mqtt_state_machine(struct mqtt_data* ctxt)
         break;
 
     case MQTT_START:
-        if (!mqtt_broker_configured(ctxt)) {
-            /* No valid credentials yet — keep waiting */
-            ctxt->wait_ticks = 5000 / 50;
-            mqtt_set_state(ctxt, MQTT_WAIT);
-            break;
-        }
         char const* dev = device();
         if (dev[0]) {
             if (ctxt->client) {
@@ -429,9 +424,12 @@ static void mqtt_state_machine(struct mqtt_data* ctxt)
             } else {
                 /* Fresh start: create and start a new client. */
                 sprintf(ctxt->topic, "%s/%s", ctxt->root, dev);
-                ctxt->client = esp_mqtt_client_init(&ctxt->cfg);
+                NET_lock_settings();
+                if (mqtt_broker_configured(ctxt))
+                    ctxt->client = esp_mqtt_client_init(&ctxt->cfg);
+                NET_unlock_settings();
                 if (!ctxt->client) {
-                    ESP_LOGE(TAG, "esp_mqtt_client_init failed");
+                    ESP_LOGD(TAG, "MQTT client waiting for configuration or memory");
                     ctxt->wait_ticks = 5000 / 50;
                     mqtt_set_state(ctxt, MQTT_WAIT);
                     break;

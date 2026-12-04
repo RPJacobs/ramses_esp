@@ -45,9 +45,9 @@ int cmd_menu(int argc, char** argv, esp_console_cmd_t const* cmds, char const* m
     } else {
         esp_console_cmd_func_t func = cmd_lookup(cmds, argv[1]);
         if (func)
-            (func)(--argc, ++argv);
-        else
-            cmd_help(cmds, menu);
+            return (func)(--argc, ++argv);
+        cmd_help(cmds, menu);
+        return ESP_ERR_NOT_SUPPORTED;
     }
 
     return 0;
