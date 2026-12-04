@@ -1,5 +1,22 @@
 # RAMSES ESP
 
+## RPJacobs · Live radiomonitor en eerste wifi-instelling
+
+Deze fork bouwt voort op de ESP32-C6-firmware van IMMRMKW (v0.6.1). Open in wifi-modus `http://<gateway-ip>/` op je lokale netwerk. Het adres staat ook in de USB-console zodra de gateway een DHCP-adres heeft.
+
+De monitor toont ontvangen RAMSES-berichten, apparaatadressen, RSSI, berichtcodes, payload en beschikbaar intern werkgeheugen. Filter op apparaat-ID of code. Bij ondersteunde temperatuur- en setpointberichten verschijnen de waarden per zone-index. De radio verstuurt hiervoor geen opdrachten. De ESP houdt acht berichten kort in RAM en schrijft geen radiolog naar flash. De browser haalt nieuwe berichten elke seconde op en bewaart maximaal honderd regels in de open pagina. Bij een onderbreking of druk radioverkeer telt de pagina hoeveel berichten zij heeft gemist. De HTTP-monitor is leesbaar voor apparaten die de gateway op je LAN kunnen bereiken.
+
+### Wifi voor het eerst instellen
+
+1. Start een gateway zonder opgeslagen SSID in wifi-modus. Open de USB-seriële console (115200 baud). Herstart de gateway met de console open als je de opstartmelding hebt gemist.
+2. Verbind je telefoon of laptop met het tijdelijke netwerk `RAMSES-xxxxxx`. Het unieke WPA2-wachtwoord staat op de regel `# Wi-Fi setup` in de USB-console. Bij een nieuwe start krijgt het instelnetwerk een nieuw wachtwoord. Laat je telefoon verbonden als die meldt dat dit netwerk geen internet heeft.
+3. Open `http://192.168.4.1/`. Vul je 2,4 GHz-netwerknaam en WPA-wachtwoord in. De gateway test de verbinding. Bij een fout kun je de gegevens opnieuw invoeren.
+4. Zodra de gateway een IP-adres heeft gekregen, slaat hij de gegevens op. De pagina toont het adres. Na acht seconden start de gateway opnieuw. Verbind je telefoon weer met je eigen wifi en open het getoonde adres.
+
+Een gateway die al wifi gebruikt, opent de monitor op zijn bestaande adres. Bij een wifi-storing blijft hij zijn ingestelde netwerk proberen. MQTT, de USB-console en de aparte Zigbee-modus blijven beschikbaar zoals in de basisfirmware. Firmware-updates voor deze fork gebruiken de releases van RPJacobs.
+
+## Upstream project
+
 I forked the [RAMSES_ESP](https://github.com/IndaloTech/ramses_esp/) project of [IndaloTech](https://github.com/IndaloTech) such that I could make a version which would also work with the ESP32-C6 (or other single-core ESPs), built with [ESP-IDF](https://docs.espressif.com/projects/esp-idf/). If you would like to use my board, instructions for using it are found [here](https://github.com/IMMRMKW/ramses_esp/wiki).
 
 Improvements that I made:
