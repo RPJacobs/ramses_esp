@@ -42,7 +42,6 @@ topic read RAMSES/GATEWAY/<id>/update/install
 topic write RAMSES/GATEWAY/<id>
 topic write RAMSES/GATEWAY/<id>/rx
 topic write RAMSES/GATEWAY/<id>/info/+
-topic write RAMSES/GATEWAY/<id>/cmd
 topic write RAMSES/GATEWAY/<id>/cmd/result
 topic write RAMSES/GATEWAY/<id>/update/state
 topic write homeassistant/update/<object_id>/config
@@ -55,3 +54,7 @@ topic write RAMSES/GATEWAY/<id>/tx
 topic write RAMSES/GATEWAY/<id>/cmd/cmd
 topic write RAMSES/GATEWAY/<id>/update/install
 ```
+
+## MQTT memory and latency
+
+Radio reception builds each message in a fixed stack buffer and queues QoS 1 delivery on the MQTT worker. The MQTT outbox has a 16 KiB limit. During prolonged congestion it can drop new frames so the radio task can continue. The gateway subscribes to its management topic without publishing an empty command on connection.

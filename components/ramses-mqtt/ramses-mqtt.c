@@ -84,6 +84,7 @@ static struct mqtt_data* mqtt_ctxt(void)
         .state = MQTT_IDLE,
         .root = CONFIG_MQTT_ROOT,
         .cfg = {
+            .outbox.limit = 16 * 1024,
             .session = {
                 .last_will = {
                     .msg = "offline",
@@ -198,23 +199,18 @@ static void mqtt_publish_info(struct mqtt_data* ctxt)
  */
 static void mqtt_publish_rx(struct mqtt_data* ctxt, char const* ts, char const* msg)
 {
-    cJSON* json = cJSON_CreateObject();
-    char* rx;
-    char topic[64];
-
-    char* end = strstr(msg, "\r\n");
-    if (end)
-        end[0] = '\0';
-
-    cJSON_AddStringToObject(json, "msg", msg);
-    cJSON_AddStringToObject(json, "ts", ts);
-
-    rx = cJSON_Print(json);
-    sprintf(topic, "%s/rx", ctxt->topic);
-    (void)esp_mqtt_client_publish(ctxt->client, topic, rx, strlen(rx), 1, 0);
-
-    cJSON_Delete(json);
-    free(rx);
+    /* Both strings come from the firmware's RAMSES and ISO timestamp formatters.
+     * Enforce their printable JSON alphabet before writing into the fixed buffer. */
+    size_t length = strcspn(msg, "\r\n");
+    if (length > 255 || strlen(ts) > 40 || ts[strspn(ts, "0123456789-T:+.Z")]) return;
+    for (size_t i = 0; i < length; ++i)
+        if ((unsigned char)msg[i] < 32 || (unsigned char)msg[i] > 126 ||
+            msg[i] == '"' || msg[i] == '\\') return;
+    char payload[320], topic[64];
+    int written = snprintf(payload, sizeof(payload), "{\"msg\":\"%.*s\",\"ts\":\"%s\"}", (int)length, msg, ts);
+    if (written <= 0 || written >= sizeof(payload)) return;
+    snprintf(topic, sizeof(topic), "%s/rx", ctxt->topic);
+    esp_mqtt_client_enqueue(ctxt->client, topic, payload, written, 1, 0, true);
 }
 
 void MQTT_publish_rx(char const* ts, char const* msg)
@@ -257,13 +253,6 @@ static void mqtt_process_tx(struct mqtt_data* ctxt, char const* data, int dataLe
 /*******************************************************************************
  * General command
  */
-
-static void mqtt_publish_cmd(struct mqtt_data* ctxt)
-{
-    char topic[64];
-    sprintf(topic, "%s/cmd/cmd", ctxt->topic);
-    (void)esp_mqtt_client_publish(ctxt->client, topic, NULL, 0, 0, 0);
-}
 
 static void mqtt_subscribe_cmd(struct mqtt_data* ctxt)
 {
@@ -468,7 +457,6 @@ static void mqtt_state_machine(struct mqtt_data* ctxt)
         ctxt->info = 0;  // re-publish firmware/version info on every (re)connect
         esp_mqtt_client_publish(ctxt->client, ctxt->topic, "online", strlen("online"), 1, 1);
         mqtt_subscribe_tx(ctxt);
-        mqtt_publish_cmd(ctxt); // Clear old CMD
         mqtt_subscribe_cmd(ctxt);
         mqtt_update_connected(ctxt->client, ctxt->topic);
         mqtt_set_state(ctxt, MQTT_ACTIVE);
