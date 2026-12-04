@@ -10,6 +10,12 @@ With Wi-Fi connected and an MQTT broker configured, firmware publishes retained 
 
 Home Assistant's MQTT integration must use the same broker. Discovery uses the standard `homeassistant` prefix. Retained installation commands and fragmented/invalid commands are ignored. Concurrent Wi-Fi/Zigbee installs are rejected. A failed download leaves the current boot partition selected and resets update progress; users can retry.
 
+## Release signatures from v0.7.1
+
+The Wi-Fi, Zigbee and merged USB assets all contain the same RSA-3072 signed application. The repository Actions secret `RAMSES_FIRMWARE_SIGNING_KEY` holds the private key. The workflow compares its public key with `tools/firmware-signing-public.pem` and verifies the signature before packaging. The v0.7.0 gateway obtains its first signed image through its existing HTTPS update path. Once it is running v0.7.1, ESP-IDF validates OTA signatures against the key in the running application before selecting the next partition. Hardware secure boot stays disabled and USB recovery remains available. Replacing the signing secret with a different key requires a planned trust transition or a USB reinstall.
+
+To verify a downloaded application with esptool 4.x, run `python -m espsecure verify_signature --version 2 --keyfile tools/firmware-signing-public.pem ramses_esp_c6.bin`. For a private fork, generate your own RSA-3072 key, replace the public PEM and set the matching repository Actions secret before building your first signed USB image.
+
 ## ZHA
 
 Install the updated ELECRAM quirk and OTA-capable firmware first. Older quirk variants remain available; the new variant preserves standard output cluster `0x0019` on endpoint 10. Existing paired devices may need a fresh interview or re-pairing to expose the added cluster.
