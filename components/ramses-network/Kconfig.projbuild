@@ -105,7 +105,7 @@ menu "Network Configuration"
 
   config OTA_URL_SERVER
     string "Server base URL for update"
-        default "https://github.com/IMMRMKW/ramses_esp/releases"
+        default "https://github.com/RPJacobs/ramses_esp/releases"
         help
             URL of server directory which hosts the firmware images.
             

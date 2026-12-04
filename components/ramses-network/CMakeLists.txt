@@ -1,6 +1,6 @@
 set(component_srcs
     "ramses_network.c" "network_cmd.c"
-    "ramses_wifi.c" "wifi_cmd.c"
+    "ramses_web.c" "ramses_wifi.c" "wifi_cmd.c"
     "zigbee_cmd.c"
     "ramses_ota.c" "ota_cmd.c" "firmware_update.c"
     "ramses_sntp.c"
@@ -9,7 +9,8 @@ set(component_srcs
 idf_component_register(
     SRCS "zigbee.c" "${component_srcs}"
     INCLUDE_DIRS "include" "${CMAKE_SOURCE_DIR}/managed_components/espressif__esp-zigbee-lib/include" "${CMAKE_SOURCE_DIR}/managed_components/espressif__esp-zboss-lib/include"
-    PRIV_REQUIRES esp_timer
+    EMBED_TXTFILES "monitor.html" "setup.html"
+    PRIV_REQUIRES esp_timer esp_http_server lwip esp_hw_support
     REQUIRES command nvs_flash esp_wifi esp_netif console mbedtls app_update esp_partition esp_https_ota esp_http_client message espressif__esp-zigbee-lib espressif__esp-zboss-lib ramses-buttons ramses-led ramses-mqtt
 )
 

@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import struct
@@ -44,8 +45,9 @@ def package(app: Path, output: Path, version: str) -> None:
     ota = header + payload
     filename = "ramses_esp_c6.ota"
     (output / filename).write_bytes(ota)
-    release = f"https://github.com/IMMRMKW/ramses_esp/releases/download/{version}"
-    release_url = f"https://github.com/IMMRMKW/ramses_esp/releases/tag/{version}"
+    repository = os.environ.get("GITHUB_REPOSITORY", "RPJacobs/ramses_esp")
+    release = f"https://github.com/{repository}/releases/download/{version}"
+    release_url = f"https://github.com/{repository}/releases/tag/{version}"
     manifest = {
         "version": version, "file_version": numeric, "project": project, "target": "esp32c6",
         "url": f"{release}/ramses_esp_c6.bin", "sha256": hashlib.sha256(data).hexdigest(),

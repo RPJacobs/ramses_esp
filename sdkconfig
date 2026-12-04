@@ -718,7 +718,7 @@ CONFIG_WIFI_AUTH_OPEN=y
 # CONFIG_WIFI_AUTH_WPA2_WPA3_PSK is not set
 # CONFIG_WIFI_AUTH_WAPI_PSK is not set
 CONFIG_OTA_LOG_LEVEL=2
-CONFIG_OTA_URL_SERVER="https://github.com/IMMRMKW/ramses_esp/releases"
+CONFIG_OTA_URL_SERVER="https://github.com/RPJacobs/ramses_esp/releases"
 CONFIG_OTA_FILENAME="ramses_esp_c6.bin"
 CONFIG_OTA_VERSION="latest"
 # end of Network Configuration

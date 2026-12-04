@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="nl"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RAMSES · Radiomonitor</title>
+<style>
+:root{color-scheme:dark;--bg:#10191e;--panel:#17242b;--line:#34474f;--ink:#eef4f3;--dim:#b3c4c6;--live:#81e7c7}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:1rem/1.5 system-ui,sans-serif}
+main{width:min(78rem,96%);margin:clamp(1rem,5vw,4rem) auto}header,.bar{display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap}
+h1{font-size:clamp(1.7rem,5vw,3rem);margin:0;letter-spacing:-.04em}h2{font-size:1.15rem;margin:0}
+#status{color:var(--live)}.bar{margin:2rem 0 .7rem}.metrics{display:flex;gap:.7rem 3rem;flex-wrap:wrap;background:var(--panel);padding:1rem;margin:1.2rem 0;border-radius:.5rem}
+dt,th,#empty{color:var(--dim)}dd{margin:0;font:1.3rem ui-monospace,monospace}.scroll{overflow-x:auto;border-top:1px solid var(--line)}
+table{border-collapse:collapse;width:100%;font:.85rem/1.45 ui-monospace,monospace;white-space:nowrap}td,th{text-align:left;padding:.6rem .5rem;border-bottom:1px solid var(--line)}
+th{font:600 .8rem system-ui,sans-serif}td:nth-child(6){color:var(--live)}input{font:inherit;width:min(17rem,100%);background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:.35rem;padding:.4rem .7rem}label{color:var(--dim)}
+</style>
+<main><header><h1>RAMSES radiomonitor</h1><span id="status" role="status">Verbinden…</span></header>
+<dl class="metrics"><div><dt>Ontvangen</dt><dd id="total">–</dd></div><div><dt>Vrij RAM</dt><dd id="heap">–</dd></div><div><dt>Laagste vrije RAM</dt><dd id="low">–</dd></div><div><dt>Gemist in deze weergave</dt><dd id="missed">0</dd></div></dl>
+<section><div class="bar"><h2>Radioverkeer</h2><label>Filter <input id="filter" type="search" placeholder="Apparaat-ID of berichtcode"></label></div>
+<div class="scroll"><table><thead><tr><th>Tijd</th><th>RSSI¹</th><th>Type</th><th>Apparaatadressen</th><th>Code</th><th>Bericht</th><th>Payload</th></tr></thead><tbody id="rows"></tbody></table></div>
+<p id="empty">Wachten op radioberichten…</p><small>¹ Ruwe RSSI-waarde van de gateway. De browser toont de laatste 100 berichten.</small></section></main>
+<script>
+"use strict";
+const el = id => document.getElementById(id);
+const codes = {"0005":"Zone-indeling","000A":"Zone-instellingen","000C":"Zoneapparaten","2309":"Insteltemperatuur","30C9":"Gemeten temperatuur","3150":"Warmtevraag"};
+let boot = "", after = 0, missed = 0;
+const clock = new Intl.DateTimeFormat("nl-NL",{hour:"2-digit",minute:"2-digit",second:"2-digit"});
+function applyFilter() {
+  const match = el("filter").value.trim().toUpperCase();
+  let visible = false;
+  for (const row of el("rows").rows) {
+    row.hidden = !row.dataset.search.includes(match);
+    if (!row.hidden) visible = true;
+  }
+  el("empty").textContent = match ? "Geen berichten voor dit filter." : "Wachten op radioberichten…";
+  el("empty").hidden = visible;
+}
+function describe(code, verb, data) {
+  const name = codes[code] || "—";
+  if (!["30C9","2309"].includes(code) || !["I","RP","W"].includes(verb) ||
+      !data || !/^(?:[0-9A-F]{6})+$/.test(data)) return name;
+  const values = [];
+  for (let i=0; i<data.length; i+=6) {
+    const index = data.slice(i,i+2), raw = parseInt(data.slice(i+2,i+6),16);
+    if (raw === 0x7fff || raw === 0x31ff || raw === 0x7eff) continue;
+    const temp = (raw >= 32768 ? raw-65536 : raw)/100;
+    if (temp >= -50 && temp <= 127)
+      values.push(index+" · "+temp.toLocaleString("nl-NL",{minimumFractionDigits:1,maximumFractionDigits:2})+" °C");
+  }
+  return values.length ? name+" ("+values.join(", ")+")" : name;
+}
+function addFrame(number, at, line) {
+  const [rssi, verb, , a, b, c, code, , data] = line.trim().split(/\s+/);
+  const label = describe(code,verb,data);
+  const row = el("rows").insertRow(0);
+  row.dataset.search = (line+" "+label).toUpperCase();
+  for (const value of [clock.format(at),rssi,verb,[a,b,c].join("  "),code,label,data || line])
+    row.insertCell().textContent = value || "—";
+  if (el("rows").rows.length > 100) el("rows").deleteRow(-1);
+  if (after && number > after + 1) missed += number - after - 1;
+  after = number;
+}
+async function poll() {
+  try {
+    const response = await fetch("/live?boot="+boot+"&after="+after,{cache:"no-store"});
+    if (!response.ok) throw Error();
+    const [header,...lines] = (await response.text()).trimEnd().split("\n");
+    const [id,total,uptime,heap,low] = header.split(" ");
+    if (id !== boot) { el("rows").replaceChildren(); after = 0; missed = 0; boot = id; }
+    const now = Date.now();
+    for (const line of lines) {
+      const match = /^(\d+) (\d+) (.+)$/.exec(line);
+      if (match && Number(match[1]) > after)
+        addFrame(Number(match[1]), now - (Number(uptime) - Number(match[2])), match[3]);
+    }
+    el("total").textContent = total;
+    el("heap").textContent = (heap / 1024).toFixed(1)+" KiB";
+    el("low").textContent = (low / 1024).toFixed(1)+" KiB";
+    el("missed").textContent = missed;
+    el("status").textContent = "● Live";
+    applyFilter();
+  } catch { el("status").textContent = "Verbinding verbroken · opnieuw proberen…"; }
+  setTimeout(poll,document.hidden ? 5000 : 1000);
+}
+el("filter").addEventListener("input",applyFilter);
+poll();
+</script></html>
