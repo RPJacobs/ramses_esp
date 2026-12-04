@@ -15,3 +15,7 @@ The gateway accepts a complete, non-retained JSON object on its exact transmit t
 ## Credentials and diagnostic output
 
 USB input is never echoed. MQTT connection diagnostics omit the URI and credentials. Command replies contain a fixed operation label and the return status, without user-supplied arguments. The RAMSES `!V` handshake retains its original reply format.
+
+## MQTT task ownership
+
+Network initialisation starts the MQTT state machine once in Wi-Fi mode. The USB host task starts independently. This removes one 4 KiB task stack and duplicate reconnect attempts.

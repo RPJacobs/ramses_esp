@@ -23,7 +23,6 @@ static const char* TAG = "HOST";
 
 #include "cmd.h"
 #include "gateway.h"
-#include "ramses-mqtt.h"
 #include <ramses_buttons.h>
 
 #include "host.h"
@@ -99,7 +98,6 @@ static void Host_Task(void* param)
 
     // Basic console initialisation
     cmd_data = cmd_init();
-    ramses_mqtt_init(ctxt->coreID);
 
     enable_restart();
     button_register(BUTTON_FUNC, host_button_cb);
