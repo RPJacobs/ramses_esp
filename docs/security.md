@@ -62,3 +62,7 @@ Radio reception builds each message in a fixed stack buffer and queues QoS 1 del
 ## Radiomonitor access
 
 The default `monitor lan` accepts RFC 1918 IPv4 and link-local clients, plus unique-local and link-local IPv6 clients. On USB, `monitor 192.168.1.10` limits both the page and its live feed to that exact IPv4 peer. Substitute your management host or authenticated reverse proxy. `monitor off` closes both routes. Changes persist across reboots. Wi-Fi setup on the temporary access point has its own access checks. The HTTP monitor has no individual user login; other clients on an allowed network can read the radio frames. Keep the gateway off public reverse proxies unless they enforce authentication.
+
+## Radio message pool
+
+The free-message pool and transmit queue protect both insertion and removal with the same short critical section. Interrupt and task scheduling cannot split a queue pointer update. Clearing a returned message happens while its previous owner still has exclusive access.

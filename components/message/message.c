@@ -47,56 +47,37 @@ struct msg_list {
     struct message* out;
 };
 
-static void msg_put(struct msg_list* list, struct message** ppMsg, uint8_t reset)
+static portMUX_TYPE list_lock = portMUX_INITIALIZER_UNLOCKED;
+
+static void msg_put(struct msg_list *list, struct message **owner, uint8_t reset)
 {
-    struct message* pMsg = NULL;
-    if (ppMsg && list) {
-        // uint32_t volatile register ilevel = XTOS_DISABLE_ALL_INTERRUPTS;
-        //taskDISABLE_INTERRUPTS();
-        pMsg = (*ppMsg);
-        if (pMsg) {
-
-            if (reset)
-                msg_reset(pMsg);
-
-            pMsg->next = NULL;
-            pMsg->prev = list->in;
-            if (pMsg->prev)
-                (pMsg->prev)->next = pMsg;
-
-            list->in = pMsg;
-            if (!list->out) // list was empty
-                list->out = pMsg; // so this is the first message
-
-            (*ppMsg) = NULL;
-        }
-        // XTOS_RESTORE_INTLEVEL(ilevel);
-        //taskENABLE_INTERRUPTS();
-    }
+    if (!list || !owner || !*owner) return;
+    struct message *msg = *owner;
+    if (reset) msg_reset(msg);
+    portENTER_CRITICAL(&list_lock);
+    msg->next = NULL;
+    msg->prev = list->in;
+    if (list->in) list->in->next = msg;
+    else list->out = msg;
+    list->in = msg;
+    *owner = NULL;
+    portEXIT_CRITICAL(&list_lock);
 }
 
-static struct message* msg_get(struct msg_list* list)
+static struct message *msg_get(struct msg_list *list)
 {
-    struct message* pMsg = NULL;
-    if (list) {
-        // uint32_t volatile register ilevel = XTOS_DISABLE_ALL_INTERRUPTS;
-        taskDISABLE_INTERRUPTS();
-        pMsg = list->out;
-
-        if (pMsg) {
-            list->out = pMsg->next;
-            if (!list->out) // message was last in list
-                list->in = NULL; // So list is empty
-
-            pMsg->prev = pMsg->next = NULL;
-
-            pMsg->state = S_START;
-        }
-        // XTOS_RESTORE_INTLEVEL(ilevel);
-        taskENABLE_INTERRUPTS();
+    if (!list) return NULL;
+    portENTER_CRITICAL(&list_lock);
+    struct message *msg = list->out;
+    if (msg) {
+        list->out = msg->next;
+        if (list->out) list->out->prev = NULL;
+        else list->in = NULL;
+        msg->prev = msg->next = NULL;
+        msg->state = S_START;
     }
-
-    return pMsg;
+    portEXIT_CRITICAL(&list_lock);
+    return msg;
 }
 
 /********************************************************
