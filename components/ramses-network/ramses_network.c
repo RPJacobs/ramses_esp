@@ -8,6 +8,8 @@
  *
  */
 #include <stdlib.h>
+#include <stdatomic.h>
+#include "lwip/sockets.h"
 #include <string.h>
 #include <time.h>
 
@@ -222,6 +224,27 @@ const char* NET_get_mode(void)
     return ctxt ? ctxt->net_mode : NET_MODE_WIFI;
 }
 
+/* Network byte order. Zero selects LAN clients; all ones disables HTTP monitoring. */
+static _Atomic uint32_t monitor_peer;
+
+uint32_t NET_get_monitor_peer(void) { return atomic_load(&monitor_peer); }
+
+esp_err_t NET_set_monitor_peer(const char *value)
+{
+    struct in_addr address = {0};
+    if (!strcmp(value, "off")) address.s_addr = UINT32_MAX;
+    else if (strcmp(value, "lan") &&
+             (inet_pton(AF_INET, value, &address) != 1 || !address.s_addr || address.s_addr == UINT32_MAX))
+        return ESP_ERR_INVALID_ARG;
+    NET_lock_settings();
+    nvs_handle_t nvs = network_ctxt()->nvs;
+    esp_err_t err = nvs_set_u32(nvs, "monitor_peer", address.s_addr);
+    if (err == ESP_OK) err = nvs_commit(nvs);
+    if (err == ESP_OK) atomic_store(&monitor_peer, address.s_addr);
+    NET_unlock_settings();
+    return err;
+}
+
 void NET_show_timezones(void)
 {
     struct tz const* pTz = tz_list;
@@ -258,6 +281,13 @@ void ramses_network_init(BaseType_t coreID)
         strncpy(ctxt->net_mode, NET_MODE_WIFI, sizeof(ctxt->net_mode));
     }
 
+    uint32_t peer = UINT32_MAX;
+    if (err == ESP_OK) {
+        esp_err_t read = nvs_get_u32(ctxt->nvs, "monitor_peer", &peer);
+        if (read == ESP_ERR_NVS_NOT_FOUND) peer = 0;
+        else if (read != ESP_OK) peer = UINT32_MAX;
+    }
+    atomic_store(&monitor_peer, peer);
     network_register();
     ESP_LOGI(TAG, "Network mode: %s", ctxt->net_mode);
 

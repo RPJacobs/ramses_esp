@@ -58,3 +58,7 @@ topic write RAMSES/GATEWAY/<id>/update/install
 ## MQTT memory and latency
 
 Radio reception builds each message in a fixed stack buffer and queues QoS 1 delivery on the MQTT worker. The MQTT outbox has a 16 KiB limit. During prolonged congestion it can drop new frames so the radio task can continue. The gateway subscribes to its management topic without publishing an empty command on connection.
+
+## Radiomonitor access
+
+The default `monitor lan` accepts RFC 1918 IPv4 and link-local clients, plus unique-local and link-local IPv6 clients. On USB, `monitor 192.168.1.10` limits both the page and its live feed to that exact IPv4 peer. Substitute your management host or authenticated reverse proxy. `monitor off` closes both routes. Changes persist across reboots. Wi-Fi setup on the temporary access point has its own access checks. The HTTP monitor has no individual user login; other clients on an allowed network can read the radio frames. Keep the gateway off public reverse proxies unless they enforce authentication.

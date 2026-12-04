@@ -13,6 +13,8 @@
 #include "freertos/FreeRTOS.h"
 #include "esp_err.h"
 
+uint32_t NET_get_monitor_peer(void);
+esp_err_t NET_set_monitor_peer(const char *value);
 void NET_lock_settings(void);
 void NET_unlock_settings(void);
 

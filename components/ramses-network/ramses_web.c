@@ -1,4 +1,5 @@
 #include "ramses_web.h"
+#include "ramses_network.h"
 
 #include <inttypes.h>
 #include <stdio.h>
@@ -85,6 +86,25 @@ static bool setup_interface(httpd_req_t *req)
         lease.ip.addr != 0 && lease.ip.addr == socket_ipv4(fd, true);
 }
 
+static bool monitor_access(httpd_req_t *req)
+{
+    uint32_t rule = NET_get_monitor_peer();
+    if (rule == UINT32_MAX) return false;
+    int fd = httpd_req_to_sockfd(req);
+    uint32_t peer = socket_ipv4(fd, true);
+    if (rule) return peer == rule;
+    uint32_t ip = ntohl(peer);
+    if (ip) return (ip >> 24) == 10 || (ip >> 20) == 0xac1 ||
+                   (ip >> 16) == 0xc0a8 || (ip >> 16) == 0xa9fe;
+#if CONFIG_LWIP_IPV6
+    struct sockaddr_in6 addr;
+    socklen_t len = sizeof(addr);
+    if (getpeername(fd, (struct sockaddr *)&addr, &len) == 0 && addr.sin6_family == AF_INET6)
+        return (addr.sin6_addr.s6_addr[0] & 0xfe) == 0xfc || IN6_IS_ADDR_LINKLOCAL(&addr.sin6_addr);
+#endif
+    return false;
+}
+
 static void response_headers(httpd_req_t *req, const char *type)
 {
     httpd_resp_set_type(req, type);
@@ -98,13 +118,14 @@ static void response_headers(httpd_req_t *req, const char *type)
 static esp_err_t home(httpd_req_t *req)
 {
     response_headers(req, "text/html; charset=utf-8");
-    if (wifi_setup_state() == SETUP_OFF) return httpd_resp_sendstr(req, monitor_html);
+    if (wifi_setup_state() == SETUP_OFF)
+        return monitor_access(req) ? httpd_resp_sendstr(req, monitor_html) : httpd_resp_send_404(req);
     return setup_interface(req) ? httpd_resp_sendstr(req, setup_html) : httpd_resp_send_404(req);
 }
 
 static esp_err_t live(httpd_req_t *req)
 {
-    if (wifi_setup_state() != SETUP_OFF) return httpd_resp_send_404(req);
+    if (wifi_setup_state() != SETUP_OFF || !monitor_access(req)) return httpd_resp_send_404(req);
     response_headers(req, "text/plain; charset=utf-8");
     char query[80], cursor[24], epoch[16];
     uint64_t after = 0;

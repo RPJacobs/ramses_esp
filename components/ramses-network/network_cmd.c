@@ -159,8 +159,18 @@ static int net_cmd_network(int argc, char** argv)
  * Top Level commands
  */
 
+static int monitor_cmd(int argc, char **argv)
+{
+    return argc == 2 ? NET_set_monitor_peer(argv[1]) : ESP_ERR_INVALID_ARG;
+}
+
 void network_register(void) {
   static esp_console_cmd_t const net_cmds[] = {
+    {
+      .command = "monitor",
+      .help = "Monitor access: lan, off or a trusted IPv4 address",
+      .func = monitor_cmd,
+    },
     {
       .command = "network",
       .help = "Network mode commands, enter 'network' for list",
