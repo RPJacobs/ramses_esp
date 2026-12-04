@@ -120,13 +120,6 @@ static bool mqtt_broker_configured(struct mqtt_data* ctxt)
     char const* user = NET_get_mqtt_user();
     char const* password = NET_get_mqtt_password();
 
-    if (uri)
-        ESP_LOGI(TAG, "broker=<%s>", uri);
-    if (user)
-        ESP_LOGI(TAG, "user=<%s>", user);
-    if (password)
-        ESP_LOGI(TAG, "password=<%s>", password);
-
     res = uri && uri[0] != '\0';
     if (res) { // Have URI, are we trying to authenticate
         if (user || password) {
@@ -323,7 +316,7 @@ static void mqtt_process_cmd(struct mqtt_data* ctxt, char const* data, int dataL
         int retVal = 0;
         esp_err_t err = cmd_run(cmdline, &retVal);
 
-        mqtt_publish_cmd_result(ctxt, cmdline, err, retVal);
+        mqtt_publish_cmd_result(ctxt, "command", err, retVal);
     }
 }
 
@@ -430,8 +423,8 @@ static void mqtt_state_machine(struct mqtt_data* ctxt)
                 /* Client exists from a previous connection — reconnect without
                  * destroying it. Calling destroy() while esp_mqtt_task is still
                  * running causes a crash (MEPC=0x00010008 race condition). */
-                ESP_LOGI(TAG, "Reconnecting to %s", ctxt->cfg.broker.address.uri);
-                printf("# MQTT: Reconnecting to %s\n", ctxt->cfg.broker.address.uri);
+                ESP_LOGI(TAG, "Reconnecting to MQTT broker");
+                printf("# MQTT: Reconnecting to broker\n");
                 esp_mqtt_client_reconnect(ctxt->client);
             } else {
                 /* Fresh start: create and start a new client. */
@@ -443,8 +436,8 @@ static void mqtt_state_machine(struct mqtt_data* ctxt)
                     mqtt_set_state(ctxt, MQTT_WAIT);
                     break;
                 }
-                ESP_LOGI(TAG, "Connecting to %s", ctxt->cfg.broker.address.uri);
-                printf("# MQTT: Connecting to %s\n", ctxt->cfg.broker.address.uri);
+                ESP_LOGI(TAG, "Connecting to MQTT broker");
+                printf("# MQTT: Connecting to broker\n");
                 esp_mqtt_client_register_event(ctxt->client, ESP_EVENT_ANY_ID, mqtt_event_handler, ctxt);
                 esp_mqtt_client_start(ctxt->client);
             }

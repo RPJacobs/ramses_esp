@@ -11,3 +11,7 @@ Each message owns its field parser. USB, MQTT and Zigbee share the same field an
 ## MQTT frame validation
 
 The gateway accepts a complete, non-retained JSON object on its exact transmit topic. The object must fit in 512 bytes and have a nonempty string field named `msg` containing one frame of at most 255 bytes. Fragmented messages and incomplete JSON are discarded.
+
+## Credentials and diagnostic output
+
+USB input is never echoed. MQTT connection diagnostics omit the URI and credentials. Command replies contain a fixed operation label and the return status, without user-supplied arguments. The RAMSES `!V` handshake retains its original reply format.

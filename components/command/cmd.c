@@ -91,7 +91,6 @@ static int console_readline(char* line, int len)
                 discard = false;
             } else if (n > 0) {
                 line[n] = '\0';
-                printf("Echo: %s\n", line);
                 return n;
             }
         } else if (!discard) {
@@ -173,7 +172,7 @@ esp_err_t cmd_run(char const* cmdline, int* cmd_ret)
 {
     esp_err_t err = esp_console_run(cmdline, cmd_ret);
     if (err != ESP_OK) {
-        ESP_LOGW(TAG, "<%s> error %s <%d>", cmdline, esp_err_to_name(err), err);
+        ESP_LOGW(TAG, "Command failed: %s", esp_err_to_name(err));
     }
     return err;
 }
@@ -202,7 +201,7 @@ void cmd_work(struct cmd_data* data)
         if (chars_read > 0) {
             err = esp_console_run(data->line, &ret);
             if (err == ESP_ERR_NOT_FOUND) {
-                ESP_LOGI(TAG, "Unrecognized command <%s>", data->line);
+                ESP_LOGI(TAG, "Unrecognized command");
             } else if (err == ESP_ERR_INVALID_ARG) {
                 // command was empty
             } else if (err == ESP_OK && ret != ESP_OK) {
