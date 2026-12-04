@@ -750,7 +750,8 @@ static uint8_t msg_scan_payload(struct message* msg, char* str, uint8_t nChar)
 {
     uint8_t ok = 0;
 
-    if (nChar == 3 && 1 == sscanf(str, "%02hhx", msg->payload + msg->nPayload)) {
+    if (msg->nPayload < MAX_PAYLOAD && nChar == 3 &&
+        1 == sscanf(str, "%02hhx", msg->payload + msg->nPayload)) {
         msg->nPayload++;
         ok = 1;
     }
@@ -760,8 +761,7 @@ static uint8_t msg_scan_payload(struct message* msg, char* str, uint8_t nChar)
 
 uint8_t msg_scan(struct message* msg, uint8_t byte)
 {
-    static char field[17];
-    static uint8_t nChar = 0;
+    char *field = msg->scan_field;
     uint8_t ok = 1;
 
     if (byte == '\n')
@@ -769,12 +769,12 @@ uint8_t msg_scan(struct message* msg, uint8_t byte)
 
     if (byte == '\r') {
         // Ignore blank line
-        if (msg->state == S_START && nChar == 0)
+        if (msg->state == S_START && msg->scan_length == 0)
             return 0;
 
         // Didn't get a sensible message
         if (msg->state != S_CHECKSUM) {
-            nChar = 0;
+            msg->scan_length = 0;
             msg->rxFields |= msg->fields;
             msg->error = MSG_BAD_TX;
             return 1;
@@ -792,22 +792,28 @@ uint8_t msg_scan(struct message* msg, uint8_t byte)
 
     if (byte == ' ') {
         // Discard leading spaces
-        if (nChar == 0)
+        if (msg->scan_length == 0)
             return 0;
 
         // Terminate field
         byte = '\0';
     }
-    field[nChar++] = (char)byte;
+    // Reserve room for the terminator even when it arrives with the next byte.
+    if (msg->scan_length >= sizeof(msg->scan_field) - (byte != 0)) {
+        msg->state = S_ERROR;
+        msg->error = MSG_BAD_TX;
+        return 0;
+    }
+    field[msg->scan_length++] = (char)byte;
 
     // No spaces between PAYLOAD bytes
     if (byte && msg->state == S_PAYLOAD) {
-        if (nChar == 2) {
-            field[nChar++] = '\0';
+        if (msg->scan_length == 2) {
+            field[msg->scan_length++] = '\0';
 
-            ok = msg_scan_payload(msg, field, nChar);
+            ok = msg_scan_payload(msg, field, msg->scan_length);
             if (ok) {
-                nChar = 0;
+                msg->scan_length = 0;
                 if (msg->nPayload == msg->len) {
                     msg->state = S_CHECKSUM;
                 }
@@ -822,45 +828,45 @@ uint8_t msg_scan(struct message* msg, uint8_t byte)
         switch (msg->state) {
         case S_START: /* fall through */
         case S_HEADER:
-            ok = msg_scan_header(msg, field, nChar);
+            ok = msg_scan_header(msg, field, msg->scan_length);
             msg->state = S_PARAM0;
             break;
         case S_ADDR0:
-            ok = msg_scan_addr(msg, field, nChar);
+            ok = msg_scan_addr(msg, field, msg->scan_length);
             msg->state = S_ADDR1;
             break;
         case S_ADDR1:
-            ok = msg_scan_addr(msg, field, nChar);
+            ok = msg_scan_addr(msg, field, msg->scan_length);
             msg->state = S_ADDR2;
             break;
         case S_ADDR2:
-            ok = msg_scan_addr(msg, field, nChar);
+            ok = msg_scan_addr(msg, field, msg->scan_length);
             msg->state = S_OPCODE;
             break;
         case S_PARAM0:
-            ok = msg_scan_param(msg, field, nChar);
+            ok = msg_scan_param(msg, field, msg->scan_length);
             msg->state = S_ADDR0;
             break;
             //    case S_PARAM1:
         case S_OPCODE:
-            ok = msg_scan_opcode(msg, field, nChar);
+            ok = msg_scan_opcode(msg, field, msg->scan_length);
             msg->state = S_LEN;
             break;
         case S_LEN:
-            ok = msg_scan_len(msg, field, nChar);
+            ok = msg_scan_len(msg, field, msg->scan_length);
             msg->state = S_PAYLOAD;
             break;
         case S_PAYLOAD:
             msg->state = S_ERROR;
             break;
         case S_CHECKSUM:
-            msg->state = (nChar != 1) ? S_ERROR : S_COMPLETE;
+            msg->state = (msg->scan_length != 1) ? S_ERROR : S_COMPLETE;
             break;
             //  case S_TRAILER:
             //  case S_COMPLETE:
             //  case S_ERROR:
         }
-        nChar = 0;
+        msg->scan_length = 0;
     }
 
     if (!ok)

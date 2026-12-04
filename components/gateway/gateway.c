@@ -170,8 +170,9 @@ static int gateway_radio_tx(int argc, char** argv)
 {
     if (argc == 8) {
         char msg[256];
-        sprintf(msg, "%s %s %s %s %s %s %s %s",
+        int size = snprintf(msg, sizeof(msg), "%s %s %s %s %s %s %s %s",
             argv[0], argv[1], argv[2], argv[3], argv[4], argv[5], argv[6], argv[7]);
+        if (size < 0 || (size_t)size >= sizeof(msg)) return ESP_ERR_INVALID_SIZE;
 
         ESP_LOGI(TAG, "%s", msg);
         tx_msg(msg);

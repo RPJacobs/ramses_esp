@@ -35,6 +35,9 @@ struct message {
   uint8_t csum;
   uint8_t rssi;
 
+  char scan_field[17];
+  uint8_t scan_length;
+
   uint8_t nPayload;
   uint8_t payload[MAX_PAYLOAD];
 
