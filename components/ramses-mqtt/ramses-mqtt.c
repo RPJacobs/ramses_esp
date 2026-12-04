@@ -20,7 +20,8 @@ static const char* TAG = "MQTT";
 #include "cJSON.h"
 #include "mqtt_client.h"
 
-#include "cmd.h"
+#include "esp_system.h"
+#include "../ramses-network/ramses_ota.h"
 #include "device.h"
 #include "gateway.h"
 #include "ramses-mqtt.h"
@@ -300,25 +301,41 @@ static void mqtt_publish_cmd_result_str(struct mqtt_data* ctxt, char const* cmd,
 
 static void mqtt_process_cmd(struct mqtt_data* ctxt, char const* data, int dataLen)
 {
-    if (dataLen > 0) {
-        char cmdline[128];
-        snprintf(cmdline, sizeof(cmdline), "%.*s", dataLen, data); // Make sure cmdline contains trailing '\0'
+    char command[128];
+    esp_err_t err = ESP_ERR_INVALID_ARG;
+    if (dataLen < 1 || dataLen >= sizeof(command)) goto result;
+    for (int i = 0; i < dataLen; ++i)
+        if ((unsigned char)data[i] < 32 || (unsigned char)data[i] > 126) goto result;
+    memcpy(command, data, dataLen);
+    command[dataLen] = 0;
 
-        // MQTT clients use !V as a gateway handshake and expect an evofw3-style string.
-        if (0 == strcmp(cmdline, "!V")) {
-            const esp_app_desc_t* app = esp_app_get_description();
-            char version[sizeof("# evofw3 ") + sizeof(app->version)];
-
-            (void)snprintf(version, sizeof(version), "# evofw3 %s", app->version);
-            mqtt_publish_cmd_result_str(ctxt, cmdline, ESP_OK, version);
-            return;
-        }
-
-        int retVal = 0;
-        esp_err_t err = cmd_run(cmdline, &retVal);
-
-        mqtt_publish_cmd_result(ctxt, "command", err, retVal);
+    if (!strcmp(command, "!V")) {
+        const esp_app_desc_t *app = esp_app_get_description();
+        char version[sizeof("# evofw3 ") + sizeof(app->version)];
+        snprintf(version, sizeof(version), "# evofw3 %s", app->version);
+        mqtt_publish_cmd_result_str(ctxt, "!V", ESP_OK, version);
+        return;
     }
+    if (!strcmp(command, "reset")) {
+        esp_restart();
+        return;
+    }
+    if (!strcmp(command, "ota check"))
+        err = mqtt_update_check();
+    else if (!strncmp(command, "ota install ", 12))
+        err = ota_start_version(command + 12, false);
+    else if (!strncmp(command, "sntp server ", 12)) {
+        const char *host = command + 12;
+        if (*host && strspn(host, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.:-") == strlen(host))
+            err = NET_set_sntp_server(host);
+    } else if (!strncmp(command, "timezone ", 9)) {
+        const char *zone = command + 9;
+        if (*zone && !strchr(zone, ' ')) err = NET_set_timezone(zone);
+    } else {
+        err = ESP_ERR_NOT_SUPPORTED;
+    }
+result:
+    mqtt_publish_cmd_result(ctxt, "command", err, err);
 }
 
 /*******************************************************************************

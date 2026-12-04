@@ -152,6 +152,13 @@ void mqtt_update_connected(esp_mqtt_client_handle_t client, const char *topic)
     else xTaskNotifyGive(checker);
 }
 
+esp_err_t mqtt_update_check(void)
+{
+    if (!checker) return ESP_ERR_INVALID_STATE;
+    xTaskNotifyGive(checker);
+    return ESP_OK;
+}
+
 bool mqtt_update_command(esp_mqtt_event_handle_t event)
 {
     char command[96];

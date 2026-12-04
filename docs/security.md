@@ -27,3 +27,31 @@ Network setters commit NVS before reporting success. A failed write preserves th
 ## OTA source and version
 
 The release repository and application filename are fixed at build time. Versions use three numeric components (0–255). Wi-Fi checks the embedded project and firmware version, and Zigbee additionally matches its container version. Both transports reject downgrades. USB recovery can reinstall earlier releases. The USB console permits repeating the current signed version with `ota force`.
+
+## Remote management and MQTT permissions
+
+Use a non-retained payload on `<gateway-topic>/cmd/cmd`. The supported commands are `!V`, `sntp server <host>`, `timezone <zone>`, `reset`, `ota check` and `ota install <version>`. USB provides local provisioning and radio maintenance. Home Assistant's existing radio TX and update entity remain available.
+
+Give the gateway and Home Assistant separate authenticated broker accounts. On Mosquitto the following ACL fragment scopes a gateway account and the corresponding permissions for its HA client. Substitute the actual MQTT gateway ID and discovery object ID. Merge these topics into the HA user's existing permissions for other devices. Read-only monitors need only the RX topic; restrict publishing to TX, commands and install to the HA management account.
+
+```text
+user ramses_gateway
+topic read RAMSES/GATEWAY/<id>/tx
+topic read RAMSES/GATEWAY/<id>/cmd/cmd
+topic read RAMSES/GATEWAY/<id>/update/install
+topic write RAMSES/GATEWAY/<id>
+topic write RAMSES/GATEWAY/<id>/rx
+topic write RAMSES/GATEWAY/<id>/info/+
+topic write RAMSES/GATEWAY/<id>/cmd
+topic write RAMSES/GATEWAY/<id>/cmd/result
+topic write RAMSES/GATEWAY/<id>/update/state
+topic write homeassistant/update/<object_id>/config
+
+user homeassistant
+topic read RAMSES/GATEWAY/<id>/#
+topic read RAMSES/GATEWAY/<id>
+topic read homeassistant/update/<object_id>/config
+topic write RAMSES/GATEWAY/<id>/tx
+topic write RAMSES/GATEWAY/<id>/cmd/cmd
+topic write RAMSES/GATEWAY/<id>/update/install
+```
