@@ -10,12 +10,14 @@ h1{font-size:clamp(1.7rem,5vw,3rem);margin:0;letter-spacing:-.04em}h2{font-size:
 dt,th,#empty{color:var(--dim)}dd{margin:0;font:1.3rem ui-monospace,monospace}.scroll{overflow-x:auto;border-top:1px solid var(--line)}
 table{border-collapse:collapse;width:100%;font:.85rem/1.45 ui-monospace,monospace;white-space:nowrap}td,th{text-align:left;padding:.6rem .5rem;border-bottom:1px solid var(--line)}
 th{font:600 .8rem system-ui,sans-serif}td:nth-child(6){color:var(--live)}input{font:inherit;width:min(17rem,100%);background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:.35rem;padding:.4rem .7rem}label{color:var(--dim)}
+footer{margin-top:1.5rem}footer a{color:var(--live)}
 </style>
 <main><header><h1>RAMSES radiomonitor</h1><span id="status" role="status">Verbinden…</span></header>
 <dl class="metrics"><div><dt>Ontvangen</dt><dd id="total">–</dd></div><div><dt>Vrij RAM</dt><dd id="heap">–</dd></div><div><dt>Laagste vrije RAM</dt><dd id="low">–</dd></div><div><dt>Gemist in deze weergave</dt><dd id="missed">0</dd></div></dl>
 <section><div class="bar"><h2>Radioverkeer</h2><label>Filter <input id="filter" type="search" placeholder="Apparaat-ID of berichtcode"></label></div>
 <div class="scroll"><table><thead><tr><th>Tijd</th><th>RSSI¹</th><th>Type</th><th>Apparaatadressen</th><th>Code</th><th>Bericht</th><th>Payload</th></tr></thead><tbody id="rows"></tbody></table></div>
-<p id="empty">Wachten op radioberichten…</p><small>¹ Ruwe RSSI-waarde van de gateway. De browser toont de laatste 100 berichten.</small></section></main>
+<p id="empty">Wachten op radioberichten…</p><small>¹ Ruwe RSSI-waarde van de gateway. De browser toont de laatste 100 berichten.</small></section>
+<footer><a href="https://github.com/RPJacobs/ramses_esp" target="_blank" rel="noopener noreferrer">Broncode op GitHub</a></footer></main>
 <script>
 "use strict";
 const el = id => document.getElementById(id);
