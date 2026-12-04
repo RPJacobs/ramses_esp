@@ -15,6 +15,10 @@ De monitor toont ontvangen RAMSES-berichten, apparaatadressen, RSSI, berichtcode
 
 Een gateway die al wifi gebruikt, opent de monitor op zijn bestaande adres. Bij een wifi-storing blijft hij zijn ingestelde netwerk proberen. MQTT, de USB-console en de aparte Zigbee-modus blijven beschikbaar zoals in de basisfirmware. Firmware-updates voor deze fork gebruiken de releases van RPJacobs.
 
+De link **Broncode op GitHub** onder het radioverkeer opent de repository. De monitor laadt zijn pagina en scripts vanaf de ESP zelf.
+
+Vanaf v0.7.1 controleert de gateway de handtekening van draadloze updates. De MQTT-beheeropdrachten, de toegangsinstellingen van de monitor en de procedure voor een volgende release staan in [Beveiliging en beheer](docs/security.md) en [Firmware-updates](docs/firmware-updates.md).
+
 ## Upstream project
 
 I forked the [RAMSES_ESP](https://github.com/IndaloTech/ramses_esp/) project of [IndaloTech](https://github.com/IndaloTech) such that I could make a version which would also work with the ESP32-C6 (or other single-core ESPs), built with [ESP-IDF](https://docs.espressif.com/projects/esp-idf/). If you would like to use my board, instructions for using it are found [here](https://github.com/IMMRMKW/ramses_esp/wiki).
@@ -35,5 +39,3 @@ Improvements that I made:
 Buy me a coffee or purchase the board that I made for this in my [shop](https://elecram.com/products/esp32-c6-wifi-zigbee-to-855-925mhz-wireless?variant=52605637099853) or on [Tindie](https://www.tindie.com/products/elecram/esp32-c6-wifizigbee-to-855-925mhz-wireless/).
 
 <a href="https://www.buymeacoffee.com/immrmkw" target="_blank"><img src="https://cdn.buymeacoffee.com/buttons/default-orange.png" alt="Buy Me A Coffee" height="41" width="174"></a>
-
-The live radio monitor links to this project on GitHub. Its pages and scripts are served by the gateway.

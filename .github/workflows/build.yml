@@ -83,7 +83,9 @@ jobs:
         draft: false
         prerelease: false
         body: |
-          Auto-generated release for ${{ github.ref_name }}.
+          Firmware for the RAMSES ESP32-C6 gateway.
+          Signed Wi-Fi, Zigbee and USB images use the RPJacobs release key.
+          See [security and operation](https://github.com/RPJacobs/ramses_esp/blob/${{ github.ref_name }}/docs/security.md) for MQTT management and monitor access settings.
           Single merged firmware image: ramses_esp_esp32_c6.bin
           Wi-Fi OTA application image: ramses_esp_c6.bin
           Flash example (Linux/macOS):
