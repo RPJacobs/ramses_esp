@@ -10,7 +10,7 @@ Each message owns its field parser. USB, MQTT and Zigbee share the same field an
 
 ## MQTT frame validation
 
-The gateway accepts a complete, non-retained JSON object on its exact transmit topic. The object must fit in 512 bytes and have a nonempty string field named `msg` containing one frame of at most 255 bytes. Fragmented messages and incomplete JSON are discarded.
+The gateway accepts a complete, non-retained JSON object on its exact transmit topic. The object must fit in 512 bytes and have a nonempty string field named `msg` containing one frame of at most 255 bytes. The gateway limits JSON nesting to eight levels before calling the parser and rejects embedded NULs, fragmented messages and incomplete JSON.
 
 ## Credentials and diagnostic output
 

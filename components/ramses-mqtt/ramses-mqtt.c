@@ -230,9 +230,31 @@ static void mqtt_subscribe_tx(struct mqtt_data* ctxt)
     esp_mqtt_client_subscribe(ctxt->client, topic, 0);
 }
 
+/* Limit the stack used by cJSON's recursive parser on the MQTT worker. */
+static bool json_within_limits(const char *data, size_t size)
+{
+    unsigned depth = 0;
+    bool quoted = false;
+    for (size_t i = 0; i < size; ++i) {
+        char c = data[i];
+        if (quoted && c == '\\') {
+            if (++i == size || (size - i >= 5 && !memcmp(data + i, "u0000", 5))) return false;
+        } else if (c == '"') {
+            quoted = !quoted;
+        } else if (!quoted && (c == '{' || c == '[')) {
+            if (++depth > 8) return false;
+        } else if (!quoted && (c == '}' || c == ']')) {
+            if (!depth) return false;
+            --depth;
+        }
+    }
+    return !depth && !quoted;
+}
+
 static void mqtt_process_tx(struct mqtt_data* ctxt, char const* data, int dataLen)
 {
-    if (!data || dataLen <= 0 || dataLen > 512 || memchr(data, 0, dataLen))
+    if (!data || dataLen <= 0 || dataLen > 512 || memchr(data, 0, dataLen) ||
+        !json_within_limits(data, dataLen))
         return;
 
     const char *end = NULL;
