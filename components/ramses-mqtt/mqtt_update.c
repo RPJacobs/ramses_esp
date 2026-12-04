@@ -33,7 +33,7 @@ static void publish_state(void)
     cJSON_AddBoolToObject(state, "in_progress", active);
     if (active) cJSON_AddNumberToObject(state, "update_percentage", percent);
     char release[160];
-    snprintf(release, sizeof(release), "https://github.com/IMMRMKW/ramses_esp/releases/tag/%s", version);
+    snprintf(release, sizeof(release), "%s/tag/%s", CONFIG_OTA_URL_SERVER, version);
     cJSON_AddStringToObject(state, "release_url", release);
     char *payload = cJSON_PrintUnformatted(state);
     char topic[96];
