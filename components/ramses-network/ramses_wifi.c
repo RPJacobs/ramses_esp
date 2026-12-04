@@ -8,6 +8,11 @@
  *
  */
 #include <string.h>
+#include <stdatomic.h>
+#include "esp_random.h"
+#include "esp_mac.h"
+#include "ramses_web.h"
+#include "mbedtls/platform_util.h"
 
 static const char* TAG = "WIFI";
 #include "esp_log.h"
@@ -53,6 +58,7 @@ static const char* TAG = "WIFI";
 #endif
 
 #define WIFI_STATE_LIST                     \
+    WIFI_STATE(WIFI_SETUP, "First-time setup") \
     WIFI_STATE(WIFI_IDLE, "Idle")           \
     WIFI_STATE(WIFI_CREATED, "Created")     \
     WIFI_STATE(WIFI_STARTED, "Started")     \
@@ -100,6 +106,7 @@ struct wifi_data {
     esp_event_handler_instance_t got_ip;
 
     wifi_config_t station_config;
+    TickType_t setup_deadline;
     bool restart;
 };
 
@@ -149,6 +156,7 @@ bool wifi_is_connected(void)
 #define PASSWORD_LEN 64
 struct wifi_msg {
     union wifi_msg_param {
+        wifi_credentials_t credentials;
         char ssid[SSID_LEN];
         char password[PASSWORD_LEN];
     } param;
@@ -229,10 +237,48 @@ void wifi_status( void ) {
 */
 /********************************************************************/
 
+static atomic_int setup_state = SETUP_OFF;
+
+wifi_setup_state_t wifi_setup_state(void)
+{
+    return atomic_load(&setup_state);
+}
+
+static void setup_test(struct wifi_data *ctxt, union wifi_msg_param *param)
+{
+    memcpy(ctxt->station_config.sta.ssid, param->credentials.ssid, SSID_LEN);
+    memcpy(ctxt->station_config.sta.password, param->credentials.password, PASSWORD_LEN);
+    xEventGroupClearBits(ctxt->event_group, WIFI_CONNECTED_BIT | WIFI_FAIL_BIT);
+    ctxt->setup_deadline = xTaskGetTickCount() + pdMS_TO_TICKS(35000);
+    if (esp_wifi_set_config(WIFI_IF_STA, &ctxt->station_config) != ESP_OK ||
+        esp_wifi_connect() != ESP_OK) {
+        ctxt->setup_deadline = 0;
+        atomic_store(&setup_state, SETUP_FAILED);
+    }
+}
+
+bool wifi_setup_submit(const wifi_credentials_t *credentials)
+{
+    int prior = atomic_load(&setup_state);
+    if ((prior != SETUP_READY && prior != SETUP_FAILED) ||
+        !atomic_compare_exchange_strong(&setup_state, &prior, SETUP_TESTING))
+        return false;
+    struct wifi_msg msg = {.msgFunc = setup_test, .param.credentials = *credentials};
+    bool posted = wifi_msg_post(&msg) == pdTRUE;
+    mbedtls_platform_zeroize(&msg, sizeof(msg));
+    if (!posted) atomic_store(&setup_state, prior);
+    return posted;
+}
+
 static void wifi_event_handler(void* arg, esp_event_base_t event_base, int32_t event_id, void* event_data)
 {
     struct wifi_data* ctxt = arg;
 
+    if (wifi_setup_state() != SETUP_OFF && event_base == WIFI_EVENT) {
+        if (event_id == WIFI_EVENT_STA_DISCONNECTED && wifi_setup_state() == SETUP_TESTING)
+            xEventGroupSetBits(ctxt->event_group, WIFI_FAIL_BIT);
+        return;
+    }
     if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_START) {
         esp_wifi_connect();
     } else if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_DISCONNECTED) {
@@ -283,6 +329,71 @@ static void wifi_create(struct wifi_data* ctxt)
     ESP_ERROR_CHECK(esp_event_handler_instance_register(IP_EVENT, IP_EVENT_STA_GOT_IP, &wifi_event_handler, ctxt, &ctxt->got_ip));
 }
 
+static void setup_start(struct wifi_data *ctxt)
+{
+    wifi_config_t ap = {0};
+    uint8_t mac[6];
+    ESP_ERROR_CHECK(esp_wifi_set_storage(WIFI_STORAGE_RAM));
+    ESP_ERROR_CHECK(esp_read_mac(mac, ESP_MAC_WIFI_SOFTAP));
+    snprintf((char *)ap.ap.ssid, sizeof(ap.ap.ssid), "RAMSES-%02X%02X%02X", mac[3], mac[4], mac[5]);
+    ap.ap.authmode = WIFI_AUTH_WPA2_PSK;
+    ap.ap.max_connection = 1;
+    // Generate the passphrase once the Wi-Fi radio is running (hardware entropy).
+    atomic_store(&setup_state, SETUP_READY);
+    ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
+    ESP_ERROR_CHECK(esp_wifi_start());
+    uint8_t random[12];
+    esp_fill_random(random, sizeof(random));
+    const char alphabet[] = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    for (size_t i = 0; i < sizeof(random); i++)
+        ap.ap.password[i] = alphabet[random[i] & 31];
+    ESP_ERROR_CHECK(esp_wifi_stop());
+    ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_APSTA));
+    ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_AP, &ap));
+    ESP_ERROR_CHECK(esp_wifi_start());
+    printf("# Wi-Fi setup: %s  WPA2: %s  http://192.168.4.1/\n", ap.ap.ssid, ap.ap.password);
+    mbedtls_platform_zeroize(&ap, sizeof(ap));
+    ctxt->state = WIFI_SETUP;
+}
+
+static void setup_step(struct wifi_data *ctxt)
+{
+    wifi_setup_state_t phase = wifi_setup_state();
+    if (phase == SETUP_SAVED) {
+        if ((int32_t)(xTaskGetTickCount() - ctxt->setup_deadline) >= 0) esp_restart();
+        return;
+    }
+    // Preserve USB "wifi ssid/password/restart" on a new unit.
+    if (ctxt->restart && phase != SETUP_TESTING && ctxt->station_config.sta.ssid[0]) {
+        wifi_credentials_t credentials;
+        memcpy(credentials.ssid, ctxt->station_config.sta.ssid, SSID_LEN);
+        memcpy(credentials.password, ctxt->station_config.sta.password, PASSWORD_LEN);
+        wifi_setup_submit(&credentials);
+        mbedtls_platform_zeroize(&credentials, sizeof(credentials));
+    }
+    ctxt->restart = false;
+    if (phase != SETUP_TESTING || !ctxt->setup_deadline) return;
+    EventBits_t bits = xEventGroupGetBits(ctxt->event_group);
+    if (bits & WIFI_CONNECTED_BIT) {
+        wifi_ap_record_t connected;
+        if (esp_wifi_sta_get_ap_info(&connected) == ESP_OK &&
+            strncmp((char *)connected.ssid, (char *)ctxt->station_config.sta.ssid, SSID_LEN) == 0 &&
+            esp_wifi_set_storage(WIFI_STORAGE_FLASH) == ESP_OK &&
+            esp_wifi_set_config(WIFI_IF_STA, &ctxt->station_config) == ESP_OK) {
+            atomic_store(&setup_state, SETUP_SAVED);
+            ctxt->setup_deadline = xTaskGetTickCount() + pdMS_TO_TICKS(8000);
+            return;
+        }
+        esp_wifi_set_storage(WIFI_STORAGE_RAM);
+    } else if (!(bits & WIFI_FAIL_BIT) &&
+               (int32_t)(xTaskGetTickCount() - ctxt->setup_deadline) < 0) {
+        return;
+    }
+    esp_wifi_disconnect();
+    ctxt->setup_deadline = 0;
+    atomic_store(&setup_state, SETUP_FAILED);
+}
+
 static void wifi_start(struct wifi_data* ctxt)
 {
     ctxt->retry_num = 0;
@@ -314,16 +425,24 @@ static void wifi_state_machine(struct wifi_data* ctxt)
         bits = xEventGroupGetBits(ctxt->event_group);
 
     switch (ctxt->state) {
+    case WIFI_SETUP:
+        ramses_web_start();
+        setup_step(ctxt);
+        break;
+
     case WIFI_IDLE:
+        wifi_create(ctxt);
         if (ctxt->station_config.sta.ssid[0] != '\0') {
-            wifi_create(ctxt);
             ctxt->state = WIFI_CREATED;
             ESP_LOGI(TAG, "WiFi created");
+        } else {
+            esp_netif_create_default_wifi_ap();
+            setup_start(ctxt);
         }
         break;
 
     case WIFI_CREATED:
-        printf("# Attempting to connect to SSID:%s\n", (char*)ctxt->station_config.sta.ssid);
+        printf("# Attempting to connect to SSID:%.32s\n", (char*)ctxt->station_config.sta.ssid);
         wifi_start(ctxt);
         ctxt->state = WIFI_STARTED;
         ESP_LOGI(TAG, "WiFi started");
@@ -331,13 +450,13 @@ static void wifi_state_machine(struct wifi_data* ctxt)
 
     case WIFI_STARTED:
         if (bits & WIFI_CONNECTED_BIT) {
-            ESP_LOGI(TAG, "connected to ap SSID:%s", (char*)ctxt->station_config.sta.ssid);
-            printf("# Connected to SSID:%s\n", (char*)ctxt->station_config.sta.ssid);
+            ESP_LOGI(TAG, "connected to ap SSID:%.32s", (char*)ctxt->station_config.sta.ssid);
+            printf("# Connected to SSID:%.32s\n", (char*)ctxt->station_config.sta.ssid);
             ctxt->state = WIFI_CONNECTED;
             xEventGroupClearBits(ctxt->event_group, WIFI_CONNECTED_BIT);
         } else if (bits & WIFI_FAIL_BIT) {
-            ESP_LOGI(TAG, "Failed to connect to SSID:%s", (char*)ctxt->station_config.sta.ssid);
-            printf("# Failed to connect to SSID:%s\n", (char*)ctxt->station_config.sta.ssid);
+            ESP_LOGI(TAG, "Failed to connect to SSID:%.32s", (char*)ctxt->station_config.sta.ssid);
+            printf("# Failed to connect to SSID:%.32s\n", (char*)ctxt->station_config.sta.ssid);
             wifi_enter_failed(ctxt);
             xEventGroupClearBits(ctxt->event_group, WIFI_FAIL_BIT);
         }
@@ -358,13 +477,14 @@ static void wifi_state_machine(struct wifi_data* ctxt)
         break;
 
     case WIFI_CONNECTED:
+        ramses_web_start();
         if (ctxt->restart) {
             wifi_begin_restart(ctxt);
         } else if (bits & WIFI_FAIL_BIT) {
             /* Lost a previously-good connection and exhausted the immediate
              * retries; fall back to the timed reconnect path. */
-            ESP_LOGI(TAG, "Lost connection to SSID:%s", (char*)ctxt->station_config.sta.ssid);
-            printf("# Lost connection to SSID:%s\n", (char*)ctxt->station_config.sta.ssid);
+            ESP_LOGI(TAG, "Lost connection to SSID:%.32s", (char*)ctxt->station_config.sta.ssid);
+            printf("# Lost connection to SSID:%.32s\n", (char*)ctxt->station_config.sta.ssid);
             wifi_enter_failed(ctxt);
             xEventGroupClearBits(ctxt->event_group, WIFI_FAIL_BIT);
         }
@@ -395,6 +515,7 @@ static void Wifi(void* param)
         if (res) {
             if (msg.msgFunc)
                 (msg.msgFunc)(ctxt, &msg.param);
+            mbedtls_platform_zeroize(&msg, sizeof(msg));
         }
 #if CONFIG_IDF_TARGET_ESP32C6
         vTaskDelay(pdMS_TO_TICKS(1));
