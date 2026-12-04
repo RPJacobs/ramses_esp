@@ -80,34 +80,33 @@ static void console_init(char* line, int len)
 static int console_readline(char* line, int len)
 {
     int n = 0;
-    // This loop was unnecessary
-    do {
-        int ret;
-        do {
-            // Read one char at a time so we don't have to remember
-            // any characters from next line already in USB buffer
-            ret = usb_serial_jtag_read_bytes(line + n, 1, 0);
-            if (ret > 0) {
-                // To prevent new lines from being saved in mqtt credentials, added '\n'
-                if (line[n] == '\r' || line[n] == '\n') {
-                    if (n > 0) {
-                        line[n] = '\0';
-                        printf("Echo: %s\n", line);
-                        return n;
-                    }
-                } else if (line[n] == '\b') {
-                    if (n > 0)
-                        n = n - 1;
-                } else if (line[n] >= ' ') { // Discard other non-printing characters
-                    n++;
+    bool discard = false;
+    for (;;) {
+        char ch;
+        if (usb_serial_jtag_read_bytes(&ch, 1, pdMS_TO_TICKS(20)) != 1)
+            continue;
+        if (ch == '\r' || ch == '\n') {
+            if (discard) {
+                n = 0;
+                discard = false;
+            } else if (n > 0) {
+                line[n] = '\0';
+                printf("Echo: %s\n", line);
+                return n;
+            }
+        } else if (!discard) {
+            if (ch == '\b') {
+                if (n > 0) --n;
+            } else if ((unsigned char)ch >= ' ') {
+                if (n >= len - 1) {
+                    discard = true;
+                    line[0] = '\0';
+                } else {
+                    line[n++] = ch;
                 }
             }
-        } while (ret);
-        // USB buffer is empty
-        vTaskDelay(10 / portTICK_PERIOD_MS);
-    } while (1);
-
-    return -1; // Cannot reach here
+        }
+    }
 }
 
 /*********************************************************
