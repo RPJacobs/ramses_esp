@@ -241,16 +241,21 @@ static void mqtt_subscribe_tx(struct mqtt_data* ctxt)
 
 static void mqtt_process_tx(struct mqtt_data* ctxt, char const* data, int dataLen)
 {
-    cJSON *json, *msg;
+    if (!data || dataLen <= 0 || dataLen > 512 || memchr(data, 0, dataLen))
+        return;
 
-    ESP_LOGI(TAG, "TX:<%.*s> %s", dataLen, data, esp_log_system_timestamp());
-
-    json = cJSON_Parse(data);
-    msg = cJSON_GetObjectItem(json, "msg");
-
-    ESP_LOGD(TAG, "<%s>", msg->valuestring);
-    gateway_tx(msg->valuestring);
-
+    const char *end = NULL;
+    cJSON *json = cJSON_ParseWithLengthOpts(data, (size_t)dataLen, &end, false);
+    if (!json) return;
+    const char *limit = data + dataLen;
+    while (end < limit && (*end == ' ' || *end == '\t' || *end == '\r' || *end == '\n'))
+        ++end;
+    const cJSON *msg = cJSON_GetObjectItemCaseSensitive(json, "msg");
+    if (end == limit && cJSON_IsObject(json) && cJSON_IsString(msg)) {
+        const char *line = msg->valuestring;
+        if (line && *line && strlen(line) < 256 && !strpbrk(line, "\r\n"))
+            gateway_tx(line);
+    }
     cJSON_Delete(json);
 }
 
@@ -326,41 +331,23 @@ static void mqtt_process_cmd(struct mqtt_data* ctxt, char const* data, int dataL
  * Process subscribed topics
  */
 
-enum topics {
-    TOPIC_TX,
-    TOPIC_CMD,
-    TOPIC_MAX
-};
-
 static void mqtt_process_data(struct mqtt_data* ctxt, esp_mqtt_event_handle_t event)
 {
     if (mqtt_update_command(event)) return;
-    if (!event->topic || event->topic_len <= strlen(ctxt->topic) + 1) return;
-    static struct topic {
-        char const* topic;
-        void (*func)(struct mqtt_data* ctxt, char const* data, int dataLen);
-    } const topic_list[TOPIC_MAX + 1] = {
-        [TOPIC_TX] = { "tx", mqtt_process_tx },
-        [TOPIC_CMD] = { "cmd", mqtt_process_cmd },
-        // List terminator
-        [TOPIC_MAX] = { NULL, NULL },
-    };
-    struct topic const* topic = topic_list;
+    if (event->retain || !event->data || event->data_len <= 0 ||
+        event->current_data_offset != 0 || event->data_len != event->total_data_len)
+        return;
 
-    size_t offset = strlen(ctxt->topic);
-    char const* subtopic = event->topic + offset + 1;
-
-    while (topic->topic != NULL) {
-        if (!strncmp(subtopic, topic->topic, strlen(topic->topic))) {
-            if (topic->func)
-                (topic->func)(ctxt, event->data, event->data_len);
-            break;
-        }
-        topic++;
-    }
-
-    if (topic->topic == NULL)
-        ESP_LOGI(TAG, "Unexpected event %.*s", event->topic_len - offset - 1, subtopic);
+    size_t base_len = strlen(ctxt->topic);
+    if (!event->topic || event->topic_len <= (int)base_len ||
+        memcmp(event->topic, ctxt->topic, base_len) != 0)
+        return;
+    const char *suffix = event->topic + base_len;
+    size_t length = event->topic_len - base_len;
+    if (length == sizeof("/tx") - 1 && memcmp(suffix, "/tx", length) == 0)
+        mqtt_process_tx(ctxt, event->data, event->data_len);
+    else if (length == sizeof("/cmd/cmd") - 1 && memcmp(suffix, "/cmd/cmd", length) == 0)
+        mqtt_process_cmd(ctxt, event->data, event->data_len);
 }
 
 static void mqtt_event_handler(void* handler_args, esp_event_base_t base, int32_t event_id, void* event_data)
