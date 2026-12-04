@@ -22,6 +22,7 @@ static const char* TAG = "GATEWAY";
 
 #include "device.h"
 #include "gateway.h"
+#include "ramses_web.h"
 #include "ramses-mqtt.h"
 #include "../ramses-network/include/zigbee.h"
 
@@ -105,6 +106,7 @@ static void gateway_radio_rx_func(void* param)
         if (len) {
             if (msg_isValid(msg)) {
                 printf("%s\n", msgBuff);
+                ramses_web_rx(msgBuff);
                 MQTT_publish_rx(msg_get_ts(msg), msgBuff);
                 zigbee_update_sensor_text(msgBuff);
             } else {
