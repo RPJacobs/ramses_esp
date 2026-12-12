@@ -1,25 +1,31 @@
 # RAMSES ESP
 
-## RPJacobs · Live radiomonitor en eerste wifi-instelling
+**English** · [Nederlands](README.nl.md)
 
-Deze fork bouwt voort op de ESP32-C6-firmware van IMMRMKW (v0.6.1). Open in wifi-modus `http://<gateway-ip>/` op je lokale netwerk. Het adres staat ook in de USB-console zodra de gateway een DHCP-adres heeft.
+## Live radio monitor and first-time Wi-Fi setup
 
-De monitor toont ontvangen RAMSES-berichten, apparaatadressen, RSSI, berichtcodes, payload en beschikbaar intern werkgeheugen. Filter op apparaat-ID of code. Bij ondersteunde temperatuur- en setpointberichten verschijnen de waarden per zone-index. De radio verstuurt hiervoor geen opdrachten. De ESP houdt acht berichten kort in RAM en schrijft geen radiolog naar flash. De browser haalt nieuwe berichten elke seconde op en bewaart maximaal honderd regels in de open pagina. Bij een onderbreking of druk radioverkeer telt de pagina hoeveel berichten zij heeft gemist. De HTTP-monitor is leesbaar voor apparaten die de gateway op je LAN kunnen bereiken.
+This fork builds on IMMRMKW’s ESP32-C6 firmware (v0.6.1). In Wi-Fi mode, open `http://<gateway-ip>/` on your local network. The USB console prints the address when the gateway receives its DHCP lease.
 
-### Wifi voor het eerst instellen
+The monitor shows incoming RAMSES messages, device addresses, RSSI, message codes, payloads and available internal RAM. Filter by device ID or message code. For supported temperature and setpoint messages, the monitor groups readings by zone index. Monitoring is passive. The radio sends no commands.
 
-1. Start een gateway zonder opgeslagen SSID in wifi-modus. Open de USB-seriële console (115200 baud). Herstart de gateway met de console open als je de opstartmelding hebt gemist.
-2. Verbind je telefoon of laptop met het tijdelijke netwerk `RAMSES-xxxxxx`. Het unieke WPA2-wachtwoord staat op de regel `# Wi-Fi setup` in de USB-console. Bij een nieuwe start krijgt het instelnetwerk een nieuw wachtwoord. Laat je telefoon verbonden als die meldt dat dit netwerk geen internet heeft.
-3. Open `http://192.168.4.1/`. Vul je 2,4 GHz-netwerknaam en WPA-wachtwoord in. De gateway test de verbinding. Bij een fout kun je de gegevens opnieuw invoeren.
-4. Zodra de gateway een IP-adres heeft gekregen, slaat hij de gegevens op. De pagina toont het adres. Na acht seconden start de gateway opnieuw. Verbind je telefoon weer met je eigen wifi en open het getoonde adres.
+The ESP buffers eight messages in RAM and keeps no radio log in flash. The browser fetches messages once a second and keeps up to 100 lines while the page is open. A counter shows how many messages the browser missed during interruptions or heavy radio traffic. Devices that can reach the gateway on your LAN can read the HTTP monitor.
 
-Een gateway die al wifi gebruikt, opent de monitor op zijn bestaande adres. Bij een wifi-storing blijft hij zijn ingestelde netwerk proberen. MQTT, de USB-console en de aparte Zigbee-modus blijven beschikbaar zoals in de basisfirmware. Firmware-updates voor deze fork gebruiken de releases van RPJacobs.
+### Set up Wi-Fi
 
-De link **Broncode op GitHub** onder het radioverkeer opent de repository. De monitor laadt zijn pagina en scripts vanaf de ESP zelf.
+1. Start a gateway with no saved SSID in Wi-Fi mode. Open the USB serial console at **115200 baud**. If you missed the startup message, restart the gateway with the console open.
+2. Connect your phone or laptop to `RAMSES-xxxxxx`. Find the unique WPA2 password on the `# Wi-Fi setup` line in the USB console. The gateway generates a new password at each startup. Stay connected even if your phone reports no internet access.
+3. Open `http://192.168.4.1/` and enter your 2.4 GHz network name and WPA password. If the connection test fails, enter the details again.
+4. Once the gateway obtains an IP address, it saves the credentials and displays the address. It reboots after eight seconds. Reconnect to your usual Wi-Fi network and open the displayed address.
 
-Vanaf v0.7.1 controleert de gateway de handtekening van draadloze updates. De MQTT-beheeropdrachten, de toegangsinstellingen van de monitor en de procedure voor een volgende release staan in [Beveiliging en beheer](docs/security.md) en [Firmware-updates](docs/firmware-updates.md).
+A configured gateway serves the monitor at its existing address and keeps retrying the saved network during outages. MQTT, the USB console and the separate Zigbee mode remain available as in the upstream firmware. This fork uses RPJacobs releases for firmware updates.
+
+The **Broncode op GitHub** link below the message list opens this repository. The ESP serves the page and scripts locally.
+
+Since v0.7.1, the gateway verifies signatures on over-the-air updates. See [Security and operation](docs/security.md) for monitor access and MQTT management commands, and [Firmware updates](docs/firmware-updates.md) for the release process.
 
 ## Upstream project
+
+The following notes and support links are from IMMRMKW.
 
 I forked the [RAMSES_ESP](https://github.com/IndaloTech/ramses_esp/) project of [IndaloTech](https://github.com/IndaloTech) such that I could make a version which would also work with the ESP32-C6 (or other single-core ESPs), built with [ESP-IDF](https://docs.espressif.com/projects/esp-idf/). If you would like to use my board, instructions for using it are found [here](https://github.com/IMMRMKW/ramses_esp/wiki).
 
