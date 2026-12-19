@@ -17,7 +17,7 @@ The ESP buffers eight messages in RAM and keeps no radio log in flash. The brows
 3. Open `http://192.168.4.1/` and enter your 2.4 GHz network name and WPA password. If the connection test fails, enter the details again.
 4. Once the gateway obtains an IP address, it saves the credentials and displays the address. It reboots after eight seconds. Reconnect to your usual Wi-Fi network and open the displayed address.
 
-A configured gateway serves the monitor at its existing address and keeps retrying the saved network during outages. MQTT, the USB console and the separate Zigbee mode remain available as in the upstream firmware. This fork uses RPJacobs releases for firmware updates.
+A configured gateway serves the monitor at its existing address and keeps retrying the saved network during outages. MQTT, the USB console and the separate Zigbee mode remain available as in the upstream firmware. This fork uses deWethouder releases for firmware updates.
 
 The **Broncode op GitHub** link below the message list opens this repository. The ESP serves the page and scripts locally.
 
