@@ -1,6 +1,6 @@
 # RAMSES ESP
 
-## RPJacobs · Live radiomonitor en eerste wifi-instelling
+## deWethouder · Live radiomonitor en eerste wifi-instelling
 
 Deze fork bouwt voort op de ESP32-C6-firmware van IMMRMKW (v0.6.1). Open in wifi-modus `http://<gateway-ip>/` op je lokale netwerk. Het adres staat ook in de USB-console zodra de gateway een DHCP-adres heeft.
 
@@ -13,7 +13,7 @@ De monitor toont ontvangen RAMSES-berichten, apparaatadressen, RSSI, berichtcode
 3. Open `http://192.168.4.1/`. Vul je 2,4 GHz-netwerknaam en WPA-wachtwoord in. De gateway test de verbinding. Bij een fout kun je de gegevens opnieuw invoeren.
 4. Zodra de gateway een IP-adres heeft gekregen, slaat hij de gegevens op. De pagina toont het adres. Na acht seconden start de gateway opnieuw. Verbind je telefoon weer met je eigen wifi en open het getoonde adres.
 
-Een gateway die al wifi gebruikt, opent de monitor op zijn bestaande adres. Bij een wifi-storing blijft hij zijn ingestelde netwerk proberen. MQTT, de USB-console en de aparte Zigbee-modus blijven beschikbaar zoals in de basisfirmware. Firmware-updates voor deze fork gebruiken de releases van RPJacobs.
+Een gateway die al wifi gebruikt, opent de monitor op zijn bestaande adres. Bij een wifi-storing blijft hij zijn ingestelde netwerk proberen. MQTT, de USB-console en de aparte Zigbee-modus blijven beschikbaar zoals in de basisfirmware. Firmware-updates voor deze fork gebruiken de releases van deWethouder.
 
 ## Upstream project
 

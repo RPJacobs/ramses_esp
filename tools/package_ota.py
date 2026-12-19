@@ -45,7 +45,7 @@ def package(app: Path, output: Path, version: str) -> None:
     ota = header + payload
     filename = "ramses_esp_c6.ota"
     (output / filename).write_bytes(ota)
-    repository = os.environ.get("GITHUB_REPOSITORY", "RPJacobs/ramses_esp")
+    repository = os.environ.get("GITHUB_REPOSITORY", "deWethouder/ramses_esp")
     release = f"https://github.com/{repository}/releases/download/{version}"
     release_url = f"https://github.com/{repository}/releases/tag/{version}"
     manifest = {
